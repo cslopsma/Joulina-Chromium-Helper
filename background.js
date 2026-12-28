@@ -154,6 +154,7 @@ async function postPairing(origin, payload) {
     });
     const [result] = await chrome.scripting.executeScript({
       target: {tabId: target.id},
+      world: "MAIN",
       func: async (pairingEndpoint, pairingPayload) => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 10000);
