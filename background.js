@@ -175,6 +175,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!result?.pairing_id) throw new Error("Bridge gaf geen koppeling-ID terug. Update eerst de add-on en plugin.");
         await chrome.storage.local.set({
           haOrigin: origin,
+          haOriginDraft: origin,
           haPairingId: result.pairing_id,
           lastUpdateCheck: 0,
         });
@@ -208,6 +209,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
         sendResponse({ok: true, paired: true, online: true, origin: haOrigin, version: chrome.runtime.getManifest().version});
       } catch (error) {
+        await chrome.storage.local.remove("haPairingId");
         sendResponse({ok: false, paired: false, online: false, origin: haOrigin, error: error.message});
       }
     })();

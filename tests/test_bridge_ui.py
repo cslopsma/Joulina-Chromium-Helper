@@ -36,3 +36,14 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'Gekoppeld · add-on online' in popup
     assert 'Browserpluginverbinding' in BRIDGE_UI
     assert 'loadConnectionStatus()' in BRIDGE_UI
+
+
+def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
+    popup = (Path(__file__).parents[1] / "popup.js").read_text(encoding="utf-8")
+    html = (Path(__file__).parents[1] / "popup.html").read_text(encoding="utf-8")
+
+    assert 'haOriginDraft' in popup
+    assert 'haPairTokenDraft' in popup
+    assert 'checkPairingStatus()' in popup
+    assert 'if (!live?.paired)' in popup
+    assert "Status wordt gecontroleerd" in html

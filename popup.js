@@ -8,20 +8,32 @@ function setStatus(message, kind = "") {
   status.className = kind;
 }
 
-chrome.runtime.sendMessage({type: "bridge-status"}).then((result) => {
+async function checkPairingStatus() {
+  setStatus("Verbinding met Bridge-add-on controleren…");
+  const timeout = new Promise((resolve) => setTimeout(() => resolve({ok: false, error: "Statuscontrole duurde te lang. Controleer de Home Assistant URL."}), 7000));
+  const result = await Promise.race([
+    chrome.runtime.sendMessage({type: "bridge-status"}),
+    timeout,
+  ]).catch((error) => ({ok: false, error: error?.message || "Statuscontrole mislukt."}));
   if (result?.origin) originInput.value = result.origin;
   if (result?.paired) {
     setStatus(`Gekoppeld · add-on online · plugin v${result.version || chrome.runtime.getManifest().version}`, "ok");
-  } else if (result?.origin) {
-    setStatus(result.error || "Niet gekoppeld met de Bridge-add-on. Maak een nieuwe koppelcode.", "error");
+  } else {
+    setStatus(result?.error || "Niet gekoppeld. Vul de koppelcode uit de Bridge-add-on in.", result?.origin ? "error" : "");
   }
-}).catch(() => {});
-chrome.storage.session.get(["joulinaState"], ({joulinaState}) => {
-  if (joulinaState?.origin) originInput.value = joulinaState.origin;
-  if (joulinaState?.status === "connected") {
-    setStatus(joulinaState.message || "Bridge-plugin gekoppeld.", "ok");
-  }
+  return result;
+}
+
+chrome.storage.local.get(["haOrigin", "haOriginDraft"], ({haOrigin, haOriginDraft}) => {
+  const savedOrigin = haOrigin || haOriginDraft;
+  if (savedOrigin) originInput.value = savedOrigin;
 });
+chrome.storage.session.get(["haPairTokenDraft"], ({haPairTokenDraft}) => {
+  if (haPairTokenDraft) pairTokenInput.value = haPairTokenDraft;
+});
+originInput.addEventListener("input", () => chrome.storage.local.set({haOriginDraft: originInput.value.trim()}));
+pairTokenInput.addEventListener("input", () => chrome.storage.session.set({haPairTokenDraft: pairTokenInput.value.trim()}));
+checkPairingStatus();
 
 async function registerHomeAssistant(origin) {
   const id = "joulina-home-assistant";
@@ -42,6 +54,7 @@ connect.addEventListener("click", async () => {
     const parsed = new URL(originInput.value.trim());
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("URL moet met http of https beginnen");
     const origin = parsed.origin;
+    await chrome.storage.local.set({haOriginDraft: origin});
     const granted = await chrome.permissions.request({origins: [`${origin}/*`]});
     if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
     await registerHomeAssistant(origin);
@@ -58,10 +71,14 @@ connect.addEventListener("click", async () => {
       });
       if (!result?.ok) throw new Error(result?.error || "Koppelen via Home Assistant is mislukt.");
       pairTokenInput.value = "";
+      await chrome.storage.session.remove("haPairTokenDraft");
+      const live = await checkPairingStatus();
+      if (!live?.paired) throw new Error(live?.error || "Koppeling is aangemaakt maar de live Bridge-status kon niet worden bevestigd.");
     }
-    setStatus("Bridge-plugin gekoppeld. Je kunt nu terug naar Tracking.", "ok");
     connect.disabled = false;
   } catch (error) {
+    const pairToken = pairTokenInput.value.trim();
+    if (pairToken) await chrome.storage.session.set({haPairTokenDraft: pairToken});
     setStatus(error.message || String(error), "error");
     connect.disabled = false;
   }
