@@ -24,14 +24,17 @@ diagnostics: list[dict[str, object]] = []
 
 
 def persist_state() -> None:
-    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    temp = STATE_PATH.with_suffix(".tmp")
-    temp.write_text(json.dumps({
-        "paired_clients": paired_clients,
-        "diagnostics": diagnostics[-MAX_DIAGNOSTICS:],
-    }), encoding="utf-8")
-    temp.replace(STATE_PATH)
-    STATE_PATH.chmod(0o600)
+    try:
+        RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        temp = STATE_PATH.with_suffix(".tmp")
+        temp.write_text(json.dumps({
+            "paired_clients": paired_clients,
+            "diagnostics": diagnostics[-MAX_DIAGNOSTICS:],
+        }), encoding="utf-8")
+        temp.replace(STATE_PATH)
+        STATE_PATH.chmod(0o600)
+    except OSError:
+        pass
 
 
 def restore_state() -> None:

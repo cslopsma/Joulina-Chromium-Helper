@@ -47,13 +47,20 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
 
 
 def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
+    background = (Path(__file__).parents[1] / "background.js").read_text(encoding="utf-8")
     popup = (Path(__file__).parents[1] / "popup.js").read_text(encoding="utf-8")
     html = (Path(__file__).parents[1] / "popup.html").read_text(encoding="utf-8")
 
     assert 'haOriginDraft' in popup
     assert 'haPairTokenDraft' in popup
     assert 'pairing_button_clicked' in popup
+    assert 'origin_validation_started' in popup
+    assert 'origin_permission_requested' in popup
+    assert 'origin_permission_exception' in popup
+    assert 'origin_invalid' in popup
     assert popup.index('chrome.permissions.request') < popup.index('chrome.storage.local.set({haOriginDraft: origin})')
+    assert 'durationMs' in background
+    assert 'exceptionType' in background
     assert 'checkPairingStatus()' in popup
     assert 'if (!live?.paired)' in popup
     assert "Status wordt gecontroleerd" in html

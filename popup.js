@@ -10,7 +10,7 @@ function formatDiagnostics(events) {
   if (!events?.length) return "Nog geen gebeurtenissen.";
   return [...events].reverse().map((event) => {
     const time = new Date(event.timestamp).toLocaleTimeString("nl-NL");
-    return `${time} [${event.level || "info"}] ${event.event}\n  id=${event.correlationId || "-"}${event.origin ? `\n  origin=${event.origin}` : ""}${event.error ? `\n  fout=${event.error}` : ""}`;
+    return `${time} [${event.level || "info"}] ${event.event}\n  id=${event.correlationId || "-"}${event.origin ? `\n  origin=${event.origin}` : ""}${event.detail ? `\n  detail=${event.detail}` : ""}${Number.isFinite(event.durationMs) ? `\n  duur=${event.durationMs}ms` : ""}${event.exceptionType ? `\n  type=${event.exceptionType}` : ""}${event.error ? `\n  fout=${event.error}` : ""}`;
   }).join("\n\n");
 }
 
@@ -82,11 +82,30 @@ connect.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_button_clicked", correlationId}).catch(() => {});
   setStatus("Home Assistant-toegang aanvragen…");
   try {
-    const parsed = new URL(originInput.value.trim());
+    const rawOrigin = originInput.value.trim();
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_validation_started", correlationId, origin: rawOrigin}).catch(() => {});
+    let parsed;
+    try {
+      parsed = new URL(rawOrigin);
+    } catch (error) {
+      await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_invalid", correlationId, level: "error", error: `${error.name}: ${error.message}`}).catch(() => {});
+      throw error;
+    }
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("URL moet met http of https beginnen");
     const origin = parsed.origin;
-    const granted = await chrome.permissions.request({origins: [`${origin}/*`]});
-    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: granted ? "origin_permission_granted" : "origin_permission_denied", correlationId, origin, level: granted ? "info" : "error"}).catch(() => {});
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_validated", correlationId, origin}).catch(() => {});
+    const permissionPattern = `${origin}/*`;
+    const permissionStartedAt = Date.now();
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_permission_requested", correlationId, origin, detail: permissionPattern}).catch(() => {});
+    let granted;
+    try {
+      granted = await chrome.permissions.request({origins: [permissionPattern]});
+    } catch (error) {
+      await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_permission_exception", correlationId, origin, level: "error", error: `${error.name}: ${error.message}`, durationMs: Date.now() - permissionStartedAt}).catch(() => {});
+      throw error;
+    }
+    const runtimeError = chrome.runtime.lastError?.message || "";
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: granted ? "origin_permission_granted" : "origin_permission_denied", correlationId, origin, level: granted ? "info" : "error", detail: permissionPattern, error: runtimeError, durationMs: Date.now() - permissionStartedAt}).catch(() => {});
     if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
     await chrome.storage.local.set({haOriginDraft: origin});
     await registerHomeAssistant(origin);
@@ -114,7 +133,7 @@ connect.addEventListener("click", async () => {
   } catch (error) {
     const pairToken = pairTokenInput.value.trim();
     if (pairToken) await chrome.storage.session.set({haPairTokenDraft: pairToken});
-    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_popup_failed", correlationId, origin: originInput.value.trim(), level: "error", error: error.message || String(error)}).catch(() => {});
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_popup_failed", correlationId, origin: originInput.value.trim(), level: "error", error: error.message || String(error), exceptionType: error.name}).catch(() => {});
     setStatus(error.message || String(error), "error");
     connect.disabled = false;
   }

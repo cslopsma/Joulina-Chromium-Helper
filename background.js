@@ -2,6 +2,14 @@ async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
 }
 
+function safeOrigin(value) {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return String(value).slice(0, 512);
+  }
+}
+
 async function diagnostic(event, detail = {}) {
   const correlationId = detail.correlationId || crypto.randomUUID();
   const {joulinaDiagnostics = []} = await chrome.storage.local.get("joulinaDiagnostics");
@@ -10,8 +18,11 @@ async function diagnostic(event, detail = {}) {
     event,
     correlationId,
     level: detail.level || "info",
-    origin: detail.origin ? new URL(detail.origin).origin : undefined,
-    error: detail.error ? String(detail.error).slice(0, 500) : undefined,
+    origin: detail.origin ? safeOrigin(detail.origin) : undefined,
+    detail: detail.detail ? String(detail.detail).slice(0, 500) : undefined,
+    durationMs: Number.isFinite(detail.durationMs) ? detail.durationMs : undefined,
+    error: detail.error ? String(detail.error).slice(0, 1000) : undefined,
+    exceptionType: detail.exceptionType ? String(detail.exceptionType).slice(0, 100) : undefined,
     extensionVersion: chrome.runtime.getManifest().version,
   };
   await chrome.storage.local.set({
@@ -195,7 +206,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       correlationId: message.correlationId,
       origin: message.origin,
       level: message.level,
+      detail: message.detail,
+      durationMs: message.durationMs,
       error: message.error,
+      exceptionType: message.exceptionType,
     }).then(() => sendResponse({ok: true}));
     return true;
   }
