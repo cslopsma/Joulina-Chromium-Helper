@@ -1,7 +1,7 @@
 const originInput = document.querySelector("#origin");
 const pairTokenInput = document.querySelector("#pair-token");
 const connect = document.querySelector("#connect");
-const openJoulina = document.querySelector("#open-joulina");
+const openConnect = document.querySelector("#open-connect");
 const status = document.querySelector("#status");
 const diagnostics = document.querySelector("#diagnostics");
 const copyDiagnostics = document.querySelector("#copy-diagnostics");
@@ -46,8 +46,10 @@ async function checkPairingStatus() {
     timeout,
   ]).catch((error) => ({ok: false, error: error?.message || "Statuscontrole mislukt."}));
   if (result?.origin) originInput.value = result.origin;
-  if (result?.paired) {
+  if (result?.paired && result?.online !== false) {
     setStatus(`Gekoppeld · add-on online · plugin v${result.version || chrome.runtime.getManifest().version}`, "ok");
+  } else if (result?.paired && result?.degraded) {
+    setStatus(`Gekoppeld · tijdelijk offline; opnieuw proberen vindt automatisch plaats.`, "");
   } else {
     setStatus(result?.error || "Niet gekoppeld. Vul de koppelcode uit de Bridge-add-on in.", result?.origin ? "error" : "");
   }
@@ -65,17 +67,14 @@ originInput.addEventListener("input", () => chrome.storage.local.set({haOriginDr
 pairTokenInput.addEventListener("input", () => chrome.storage.session.set({haPairTokenDraft: pairTokenInput.value.trim()}));
 checkPairingStatus();
 
-openJoulina.addEventListener("click", async () => {
-  const {haOrigin, haOriginDraft} = await chrome.storage.local.get(["haOrigin", "haOriginDraft"]);
-  const configured = originInput.value.trim() || haOrigin || haOriginDraft;
-  if (!configured) {
-    setStatus("Vul eerst de Home Assistant URL in.", "error");
-    originInput.focus();
-    return;
-  }
+openConnect.addEventListener("click", async () => {
+  const configured = originInput.value.trim();
   try {
-    const origin = new URL(configured).origin;
-    await chrome.tabs.create({url: `${origin}/joulina-app-store?view=addons`});
+    const origin = configured ? new URL(configured).origin : "";
+    if (origin) await chrome.storage.local.set({haOriginDraft: origin});
+    const connectUrl = new URL(chrome.runtime.getURL("connect.html"));
+    if (origin) connectUrl.searchParams.set("origin", origin);
+    await chrome.tabs.create({url: connectUrl.href});
     window.close();
   } catch (error) {
     setStatus(error?.message || "De Home Assistant URL is ongeldig.", "error");

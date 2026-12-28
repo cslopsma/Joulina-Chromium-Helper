@@ -56,6 +56,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'status_not_paired' in background
     assert 'joulinaDiagnostics' in background
     assert 'clear-diagnostics' in background
+    assert 'status_transport_error' in background
+    assert 'degraded: !explicitInvalid' in background
+    assert 'Gekoppeld · tijdelijk offline' in popup
     assert 'Diagnostieklog' in (Path(__file__).parents[1] / 'popup.html').read_text(encoding='utf-8')
 
 
@@ -70,8 +73,8 @@ def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
     assert 'connect_tab_opening' in popup
     assert 'origin_permission_requested' not in popup
     assert 'chrome.tabs.create' in popup
-    assert 'open-joulina' in popup
-    assert '/joulina-app-store?view=addons' in popup
+    assert 'open-connect' in popup
+    assert 'chrome.runtime.getURL("connect.html")' in popup
     assert 'chrome.permissions.request' not in popup
     connect_js = (Path(__file__).parents[1] / "connect.js").read_text(encoding="utf-8")
     assert 'chrome.permissions.request' in connect_js
