@@ -46,6 +46,8 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'Bridge-logs' in BRIDGE_UI
     assert 'data-bridge-view="logs"' in BRIDGE_UI
     assert 'data-copy-diagnostics' in BRIDGE_UI
+    assert 'document.execCommand("copy")' in BRIDGE_UI
+    assert 'Gekopieerd' in BRIDGE_UI
     assert 'popup_opened' in background
     assert 'status_not_paired' in background
     assert 'joulinaDiagnostics' in background

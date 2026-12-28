@@ -79,7 +79,32 @@ class JoulinaChromiumBridge extends HTMLElement {
 
   async copyDiagnostics() {
     const text = this.formatDiagnostics(this._connectionStatus?.diagnostics || []);
-    await navigator.clipboard.writeText(text);
+    const button = this.querySelector("[data-copy-diagnostics]");
+    try {
+      if (navigator.clipboard?.writeText && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.append(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("Kopiëren werd door de browser geweigerd.");
+      }
+      if (button) {
+        button.innerHTML = `<ha-icon icon="mdi:check"></ha-icon> Gekopieerd`;
+        setTimeout(() => { if (button.isConnected) button.innerHTML = `<ha-icon icon="mdi:content-copy"></ha-icon> Log kopiëren`; }, 1800);
+      }
+    } catch (error) {
+      if (button) {
+        button.innerHTML = `<ha-icon icon="mdi:alert-circle-outline"></ha-icon> Kopiëren mislukt`;
+        button.title = error?.message || "Kopiëren is mislukt";
+      }
+    }
   }
 
   async loadConnectionStatus() {
