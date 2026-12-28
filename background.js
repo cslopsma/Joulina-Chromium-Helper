@@ -118,47 +118,44 @@ async function postPairing(origin, payload) {
   const correlationId = payload.correlation_id || crypto.randomUUID();
   payload = {...payload, correlation_id: correlationId};
   await diagnostic(payload.action === "heartbeat" ? "heartbeat_request" : "pairing_request", {correlationId, origin});
+
+  const existing = (await chrome.tabs.query({url: `${origin}/*`})).find((tab) => tab.id);
+  const target = existing || await chrome.tabs.create({url: `${origin}/`, active: false});
+  await diagnostic(existing ? "pairing_transport_existing_tab" : "pairing_transport_tab_created", {
+    correlationId,
+    origin,
+    detail: target?.id ? `tab=${target.id}` : "",
+  });
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(payload),
-      cache: "no-store",
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      await diagnostic("pairing_http_error", {correlationId, origin, level: "error", error: `HTTP ${response.status}: ${data.message || data.error || "unknown"}`});
-      throw new Error(
-        data.message
-          || (data.error === "expired_or_invalid_pairing"
-            ? "De koppelcode is verlopen of ongeldig. Maak een nieuwe code in de Bridge-add-on."
-            : `Home Assistant gaf HTTP ${response.status} terug.`),
-      );
-    }
-    await diagnostic(payload.action === "heartbeat" ? "heartbeat_accepted" : "pairing_accepted", {correlationId, origin});
-    return data;
-  } catch (error) {
-    await diagnostic("pairing_fallback", {correlationId, origin, level: "warn", error: error?.message});
-    const tabs = await chrome.tabs.query({url: `${origin}/*`});
-    const target = tabs.find((tab) => tab.id);
-    if (!target) throw error;
     const [result] = await chrome.scripting.executeScript({
       target: {tabId: target.id},
-      func: async (pairingEndpoint, pairingToken) => {
-        const response = await fetch(pairingEndpoint, {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify(pairingToken),
-          cache: "no-store",
-        });
-        const data = await response.json().catch(() => ({}));
-        return {ok: response.ok, status: response.status, data};
+      func: async (pairingEndpoint, pairingPayload) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+          const response = await fetch(pairingEndpoint, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(pairingPayload),
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          const data = await response.json().catch(() => ({}));
+          return {ok: response.ok, status: response.status, data};
+        } finally {
+          clearTimeout(timer);
+        }
       },
       args: [endpoint, payload],
     });
     if (!result?.result?.ok) {
       const detail = result?.result?.data || {};
-      await diagnostic("pairing_fallback_error", {correlationId, origin, level: "error", error: detail.message || detail.error || `HTTP ${result?.result?.status || "network"}`});
+      await diagnostic("pairing_tab_http_error", {
+        correlationId,
+        origin,
+        level: "error",
+        error: detail.message || detail.error || `HTTP ${result?.result?.status || "network"}`,
+      });
       throw new Error(
         detail.message
           || (detail.error === "expired_or_invalid_pairing"
@@ -166,8 +163,13 @@ async function postPairing(origin, payload) {
             : `Koppelen via Home Assistant mislukte (HTTP ${result?.result?.status || "netwerk"}).`),
       );
     }
-    await diagnostic(payload.action === "heartbeat" ? "heartbeat_accepted_fallback" : "pairing_accepted_fallback", {correlationId, origin});
+    await diagnostic(payload.action === "heartbeat" ? "heartbeat_accepted_tab" : "pairing_accepted_tab", {correlationId, origin});
     return result.result.data;
+  } catch (error) {
+    await diagnostic("pairing_tab_failed", {correlationId, origin, level: "error", error: error.message || String(error)});
+    throw error;
+  } finally {
+    if (!existing && target?.id) await chrome.tabs.remove(target.id).catch(() => {});
   }
 }
 

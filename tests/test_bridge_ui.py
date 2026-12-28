@@ -30,6 +30,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
 
     assert 'type === "pair-home-assistant"' in background
     assert 'chrome.scripting.executeScript' in background
+    assert 'pairing_transport_existing_tab' in background
+    assert 'pairing_transport_tab_created' in background
+    assert 'chrome.tabs.create({url: `${origin}/`, active: false})' in background
     assert 'haPairingId: result.pairing_id' in background
     assert 'message?.type === "bridge-status"' in background
     assert 'chrome.runtime.sendMessage' in popup
