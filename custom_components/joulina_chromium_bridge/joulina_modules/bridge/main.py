@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -23,11 +24,20 @@ browser_sessions: dict[str, float] = {}
 diagnostics: list[dict[str, object]] = []
 
 
+def token_fingerprint(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def persist_state() -> None:
     try:
         RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
         temp = STATE_PATH.with_suffix(".tmp")
         temp.write_text(json.dumps({
+            "pairings": {
+                fingerprint: expires_at
+                for fingerprint, expires_at in pairings.items()
+                if len(str(fingerprint)) == 64
+            },
             "paired_clients": paired_clients,
             "diagnostics": diagnostics[-MAX_DIAGNOSTICS:],
         }), encoding="utf-8")
@@ -42,8 +52,16 @@ def restore_state() -> None:
         state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
+    stored_pairings = state.get("pairings")
     stored_clients = state.get("paired_clients")
     stored_diagnostics = state.get("diagnostics")
+    if isinstance(stored_pairings, dict):
+        now = time.time()
+        pairings.update({
+            str(key): float(value)
+            for key, value in stored_pairings.items()
+            if len(str(key)) == 64 and float(value) > now
+        })
     if isinstance(stored_clients, dict):
         paired_clients.update(stored_clients)
     if isinstance(stored_diagnostics, list):
@@ -78,12 +96,12 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
             pairings.pop(token, None)
     if operation == "create_pairing":
         token = secrets.token_urlsafe(32)
-        pairings[token] = now + PAIRING_TTL_SECONDS
+        pairings[token_fingerprint(token)] = now + PAIRING_TTL_SECONDS
         diagnostic("pairing_created", payload)
         return {"token": token, "expires_in": PAIRING_TTL_SECONDS}
     if operation == "consume_pairing":
         token = str(payload.get("token") or "")
-        expires_at = pairings.pop(token, 0)
+        expires_at = pairings.pop(token_fingerprint(token), 0)
         if expires_at < now:
             diagnostic("pairing_rejected", payload, level="error", error="expired_or_invalid_pairing")
             raise ValueError("pairing token is expired or invalid")

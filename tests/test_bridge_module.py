@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 MODULE_PATH = (
@@ -59,13 +60,29 @@ def test_runtime_state_persists_diagnostics_without_one_time_codes(tmp_path, mon
     monkeypatch.setattr(MODULE, "RUNTIME_DIR", tmp_path)
     monkeypatch.setattr(MODULE, "STATE_PATH", tmp_path / "bridge-state.json")
     MODULE.pairings["temporary-secret"] = MODULE.time.time() + 60
+    pairing = MODULE.handle("create_pairing", {})
     MODULE.persist_state()
 
     persisted = (tmp_path / "bridge-state.json").read_text(encoding="utf-8")
 
     assert "temporary-secret" not in persisted
+    assert pairing["token"] not in persisted
     assert "paired_clients" in persisted
     assert "diagnostics" in persisted
+    assert any(len(key) == 64 for key in json.loads(persisted)["pairings"])
+
+
+def test_pending_pairing_survives_runtime_restart(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(MODULE, "RUNTIME_DIR", tmp_path)
+    monkeypatch.setattr(MODULE, "STATE_PATH", tmp_path / "bridge-state.json")
+    pairing = MODULE.handle("create_pairing", {"correlation_id": "restart-test"})
+    MODULE.persist_state()
+    MODULE.pairings.clear()
+    MODULE.restore_state()
+
+    result = MODULE.handle("consume_pairing", {"token": pairing["token"], "origin": "http://ha"})
+
+    assert result["paired"] is True
 
 
 def test_bridge_approves_capability_browser_session() -> None:
