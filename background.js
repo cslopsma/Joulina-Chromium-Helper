@@ -1,5 +1,3 @@
-const ENDPOINT = "/api/joulina_tracking/google_auth_handoff";
-
 async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
 }
@@ -8,8 +6,8 @@ async function getState() {
   return (await chrome.storage.session.get("joulinaState")).joulinaState || null;
 }
 
-async function postHandoff(origin, payload) {
-  const response = await fetch(`${origin}${ENDPOINT}`, {
+async function postHandoff(origin, callbackPath, payload) {
+  const response = await fetch(`${origin}${callbackPath}`, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(payload),
@@ -22,15 +20,37 @@ async function postHandoff(origin, payload) {
   return data;
 }
 
-async function startPairing(origin, token) {
-  await setState({origin, token, status: "preparing", message: "Koppelcode valideren…"});
-  const prepared = await postHandoff(origin, {action: "prepare", token});
-  const tab = await chrome.tabs.create({url: "https://accounts.google.com/EmbeddedSetup"});
+function validateSessionRequest(request) {
+  if (!request || request.capability !== "browser_bridge" || request.version !== "1.0") {
+    throw new Error("Ongeldig browserverzoek");
+  }
+  const origin = new URL(request.origin).origin;
+  if (!["http:", "https:"].includes(new URL(origin).protocol)) {
+    throw new Error("Ongeldige Home Assistant-origin");
+  }
+  if (!String(request.callback_path || "").startsWith("/api/")) {
+    throw new Error("Ongeldig callback-pad");
+  }
+  if (!request.token) throw new Error("Ontbrekende eenmalige code");
+  if (!request.flow?.start_url) throw new Error("Ontbrekende browserstart-URL");
+  const startUrl = new URL(request.flow.start_url);
+  if (startUrl.protocol !== "https:") throw new Error("Browserverzoek vereist HTTPS");
+  return {...request, origin};
+}
+
+async function startPairing(request) {
+  const sessionRequest = validateSessionRequest(request);
+  const {origin, callback_path: callbackPath, token, flow} = sessionRequest;
+  await setState({origin, callbackPath, token, flow, status: "preparing", message: "Koppelcode valideren…"});
+  const prepared = await postHandoff(origin, callbackPath, {action: "prepare", token});
+  const tab = await chrome.tabs.create({url: flow.start_url});
   await setState({
     origin,
+    callbackPath,
     token,
+    flow,
     status: "login",
-    message: "Log in bij Google",
+    message: flow.login_message || "Rond de browserverbinding af",
     embeddedTabId: tab.id,
     unlockUrl: prepared.unlock_url,
   });
@@ -53,7 +73,7 @@ async function completePairing(tabId, vaultKeys) {
   const state = await getState();
   if (!state || state.status !== "unlock" || state.embeddedTabId !== tabId) return;
   await setState({...state, status: "completing", message: "Accountgegevens intern verwerken…"});
-  const result = await postHandoff(state.origin, {
+  const result = await postHandoff(state.origin, state.callbackPath, {
     action: "complete",
     token: state.token,
     oauth_token: state.oauthToken,
@@ -92,7 +112,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "start") {
-    startPairing(message.origin, message.token)
+    startPairing(message.request)
       .then(sendResponse)
       .catch((error) => sendResponse({ok: false, error: error.message}));
     return true;

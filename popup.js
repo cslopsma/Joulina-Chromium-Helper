@@ -40,7 +40,21 @@ connect.addEventListener("click", async () => {
     const granted = await chrome.permissions.request({origins: [`${origin}/*`]});
     if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
     await registerHomeAssistant(origin);
-    const result = await chrome.runtime.sendMessage({type: "start", origin, token});
+    const result = await chrome.runtime.sendMessage({
+      type: "start",
+      request: {
+        capability: "browser_bridge",
+        version: "1.0",
+        origin,
+        token,
+        callback_path: "/api/joulina_tracking/google_auth_handoff",
+        flow: {
+          id: "google_auth",
+          start_url: "https://accounts.google.com/EmbeddedSetup",
+          login_message: "Log in bij Google",
+        },
+      },
+    });
     if (!result?.ok) throw new Error(result?.error || "Koppeling starten mislukt");
     setStatus("Open Google in het nieuwe tabblad en rond de login af.", "ok");
   } catch (error) {
