@@ -56,6 +56,7 @@ def restore_state() -> None:
         return
     stored_pairings = state.get("pairings")
     stored_clients = state.get("paired_clients")
+    stored_correlations = state.get("consumed_correlations")
     stored_diagnostics = state.get("diagnostics")
     if isinstance(stored_pairings, dict):
         now = time.time()
@@ -66,6 +67,8 @@ def restore_state() -> None:
         })
     if isinstance(stored_clients, dict):
         paired_clients.update(stored_clients)
+    if isinstance(stored_correlations, dict):
+        consumed_correlations.update({str(key): str(value) for key, value in stored_correlations.items()})
     if isinstance(stored_diagnostics, list):
         diagnostics.extend(item for item in stored_diagnostics if isinstance(item, dict))
         del diagnostics[:-MAX_DIAGNOSTICS]
@@ -82,6 +85,7 @@ def diagnostic(event: str, payload: dict[str, Any], *, level: str = "info", erro
         "correlation_id": str(payload.get("correlation_id") or ""),
         "origin": str(payload.get("origin") or "")[:512],
         "extension_version": str(payload.get("extension_version") or "")[:64],
+        "token_hash_prefix": str(payload.get("token_hash_prefix") or "")[:12],
         **({"error": error[:500]} if error else {}),
     })
     del diagnostics[:-MAX_DIAGNOSTICS]
@@ -98,8 +102,9 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
             pairings.pop(token, None)
     if operation == "create_pairing":
         token = secrets.token_urlsafe(32)
-        pairings[token_fingerprint(token)] = now + PAIRING_TTL_SECONDS
-        diagnostic("pairing_created", payload)
+        fingerprint = token_fingerprint(token)
+        pairings[fingerprint] = now + PAIRING_TTL_SECONDS
+        diagnostic("pairing_created", {**payload, "token_hash_prefix": fingerprint[:12]})
         return {"token": token, "expires_in": PAIRING_TTL_SECONDS}
     if operation == "consume_pairing":
         correlation_id = str(payload.get("correlation_id") or "")
@@ -107,10 +112,11 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
         if existing_pairing_id and existing_pairing_id in paired_clients:
             diagnostic("pairing_replay_accepted", payload)
             return {"paired": True, "pairing_id": existing_pairing_id, "replayed": True}
-        token = str(payload.get("token") or "")
-        expires_at = pairings.pop(token_fingerprint(token), 0)
+        token = str(payload.get("token") or "").strip()
+        fingerprint = token_fingerprint(token)
+        expires_at = pairings.pop(fingerprint, 0)
         if expires_at < now:
-            diagnostic("pairing_rejected", payload, level="error", error="expired_or_invalid_pairing")
+            diagnostic("pairing_rejected", {**payload, "token_hash_prefix": fingerprint[:12]}, level="error", error="expired_or_invalid_pairing")
             raise ValueError("pairing token is expired or invalid")
         pairing_id = secrets.token_urlsafe(32)
         paired_clients[pairing_id] = {

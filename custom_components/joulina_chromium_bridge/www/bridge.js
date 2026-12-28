@@ -66,14 +66,14 @@ class JoulinaChromiumBridge extends HTMLElement {
 
   renderLogsPage() {
     const events = this._connectionStatus?.diagnostics || [];
-    return `<section class="logs-page"><div class="page-head"><span class="status">Add-on diagnostiek</span><h1>Bridge-logs</h1><p>Veilige runtimegebeurtenissen van koppelen, heartbeat en foutafhandeling. Tokens en pairing-ID’s zijn niet opgenomen.</p></div><div class="actions"><button class="button secondary" data-copy-diagnostics><ha-icon icon="mdi:content-copy"></ha-icon> Log kopiëren</button></div><div class="log-list">${events.length ? events.map((event) => `<article class="bridge-log-row ${event.level === "error" ? "error" : ""}"><span>${new Date(Number(event.timestamp || 0) * 1000).toLocaleString("nl-NL")}</span><span class="level">${this.escape(event.level || "info")}</span><pre>${this.escape(`${event.event || "event"}\nid=${event.correlation_id || "-"}${event.origin ? `\norigin=${event.origin}` : ""}${event.extension_version ? `\nplugin=v${event.extension_version}` : ""}${event.error ? `\nfout=${event.error}` : ""}`)}</pre></article>`).join("") : `<p class="diagnostics-log">Nog geen servergebeurtenissen. Maak een koppelcode of koppel de plugin opnieuw.</p>`}</div></section>`;
+    return `<section class="logs-page"><div class="page-head"><span class="status">Add-on diagnostiek</span><h1>Bridge-logs</h1><p>Veilige runtimegebeurtenissen van koppelen, heartbeat en foutafhandeling. Tokens en pairing-ID’s zijn niet opgenomen.</p></div><div class="actions"><button class="button secondary" data-copy-diagnostics><ha-icon icon="mdi:content-copy"></ha-icon> Log kopiëren</button></div><div class="log-list">${events.length ? events.map((event) => `<article class="bridge-log-row ${event.level === "error" ? "error" : ""}"><span>${new Date(Number(event.timestamp || 0) * 1000).toLocaleString("nl-NL")}</span><span class="level">${this.escape(event.level || "info")}</span><pre>${this.escape(`${event.event || "event"}\nid=${event.correlation_id || "-"}${event.origin ? `\norigin=${event.origin}` : ""}${event.extension_version ? `\nplugin=v${event.extension_version}` : ""}${event.token_hash_prefix ? `\ntoken=${event.token_hash_prefix}` : ""}${event.error ? `\nfout=${event.error}` : ""}`)}</pre></article>`).join("") : `<p class="diagnostics-log">Nog geen servergebeurtenissen. Maak een koppelcode of koppel de plugin opnieuw.</p>`}</div></section>`;
   }
 
   formatDiagnostics(events) {
     if (!events.length) return "Nog geen servergebeurtenissen.";
     return events.map((event) => {
       const time = new Date(Number(event.timestamp || 0) * 1000).toLocaleString("nl-NL");
-      return `${time} [${event.level || "info"}] ${event.event}\n  id=${event.correlation_id || "-"}${event.origin ? `\n  origin=${event.origin}` : ""}${event.extension_version ? `\n  plugin=v${event.extension_version}` : ""}${event.error ? `\n  fout=${event.error}` : ""}`;
+      return `${time} [${event.level || "info"}] ${event.event}\n  id=${event.correlation_id || "-"}${event.origin ? `\n  origin=${event.origin}` : ""}${event.extension_version ? `\n  plugin=v${event.extension_version}` : ""}${event.token_hash_prefix ? `\n  token=${event.token_hash_prefix}` : ""}${event.error ? `\n  fout=${event.error}` : ""}`;
     }).join("\n\n");
   }
 

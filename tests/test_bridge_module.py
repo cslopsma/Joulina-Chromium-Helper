@@ -87,6 +87,7 @@ def test_runtime_state_persists_diagnostics_without_one_time_codes(tmp_path, mon
     assert "temporary-secret" not in persisted
     assert pairing["token"] not in persisted
     assert "paired_clients" in persisted
+    assert "consumed_correlations" in persisted
     assert "diagnostics" in persisted
     assert any(len(key) == 64 for key in json.loads(persisted)["pairings"])
 

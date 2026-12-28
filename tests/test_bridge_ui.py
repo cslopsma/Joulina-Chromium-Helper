@@ -32,6 +32,8 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'chrome.scripting.executeScript' in background
     assert 'pairing_transport_existing_tab' in background
     assert 'pairing_transport_tab_created' in background
+    assert 'pairing_token_fingerprint' in background
+    assert 'crypto.subtle.digest("SHA-256"' in background
     assert 'waitForTabOrigin' in background
     assert 'pairing_transport_tab_status' in background
     assert 'fetchError.name' in background

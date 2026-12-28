@@ -135,6 +135,12 @@ async function waitForTabOrigin(tabId, origin, correlationId) {
 async function postPairing(origin, payload) {
   const endpoint = `${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`;
   const correlationId = payload.correlation_id || crypto.randomUUID();
+  if (payload.token) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(payload.token).trim()));
+    const tokenHashPrefix = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 12);
+    payload = {...payload, token: String(payload.token).trim(), token_hash_prefix: tokenHashPrefix};
+    await diagnostic("pairing_token_fingerprint", {correlationId, origin, detail: tokenHashPrefix});
+  }
   payload = {...payload, correlation_id: correlationId};
   await diagnostic(payload.action === "heartbeat" ? "heartbeat_request" : "pairing_request", {correlationId, origin});
 
