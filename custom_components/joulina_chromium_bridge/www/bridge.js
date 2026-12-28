@@ -1,7 +1,29 @@
 class JoulinaChromiumBridge extends HTMLElement {
+  static pairingStorageKey = "joulina_chromium_bridge_pairing";
+
+  constructor() {
+    super();
+    this.restorePairing();
+  }
+
   set hass(value) {
     this._hass = value;
+    this.restorePairing();
     this.render();
+  }
+
+  restorePairing() {
+    if (this._pairing) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(JoulinaChromiumBridge.pairingStorageKey) || "null");
+      if (stored?.token && Number(stored.expiresAt) > Date.now()) {
+        this._pairing = {token: String(stored.token), expiresAt: Number(stored.expiresAt)};
+      } else {
+        sessionStorage.removeItem(JoulinaChromiumBridge.pairingStorageKey);
+      }
+    } catch {
+      sessionStorage.removeItem(JoulinaChromiumBridge.pairingStorageKey);
+    }
   }
 
   render() {
@@ -50,7 +72,12 @@ class JoulinaChromiumBridge extends HTMLElement {
 
   renderPairing() {
     const expiresIn = Math.max(0, Math.ceil(((this._pairing.expiresAt - Date.now()) / 1000)));
-    return `<section class="pairing-card"><h2>Eenmalige koppelcode</h2><p>Plak deze code in de Joulina Chromium Bridge-plugin. De code verdwijnt pas als je een nieuwe maakt of de pagina sluit.</p><div class="pairing-copy"><input data-pairing-token value="${this.escape(this._pairing.token)}" readonly aria-label="Koppelcode"><button class="button" type="button" data-copy-pairing><ha-icon icon="mdi:content-copy"></ha-icon> Kopiëren</button></div><div class="pairing-meta"><span>Geldig tot ${new Date(this._pairing.expiresAt).toLocaleTimeString("nl-NL")} (${expiresIn} seconden)</span><span class="copy-status">${this.escape(this._pairingCopied ? "Gekopieerd" : "")}</span></div></section>`;
+    if (!expiresIn) {
+      this._pairing = null;
+      sessionStorage.removeItem(JoulinaChromiumBridge.pairingStorageKey);
+      return `<p class="error">De koppelcode is verlopen. Maak een nieuwe code om door te gaan.</p>`;
+    }
+    return `<section class="pairing-card"><h2>Eenmalige koppelcode</h2><p>Plak deze code in de Joulina Chromium Bridge-plugin. Deze pagina houdt de code zichtbaar totdat hij is verlopen.</p><div class="pairing-copy"><input data-pairing-token value="${this.escape(this._pairing.token)}" readonly aria-label="Koppelcode"><button class="button" type="button" data-copy-pairing><ha-icon icon="mdi:content-copy"></ha-icon> Kopiëren</button></div><div class="pairing-meta"><span>Geldig tot ${new Date(this._pairing.expiresAt).toLocaleTimeString("nl-NL")} (${expiresIn} seconden)</span><span class="copy-status">${this.escape(this._pairingCopied ? "Gekopieerd" : "")}</span></div></section>`;
   }
 
   async createPairing() {
@@ -76,6 +103,10 @@ class JoulinaChromiumBridge extends HTMLElement {
         token: String(result.token),
         expiresAt: Date.now() + Number(result.expires_in || 600) * 1000,
       };
+      sessionStorage.setItem(
+        JoulinaChromiumBridge.pairingStorageKey,
+        JSON.stringify(this._pairing),
+      );
       this._pairingCopied = false;
     } catch (error) {
       this._pairingError = error?.message || "Koppelcode maken is mislukt.";
