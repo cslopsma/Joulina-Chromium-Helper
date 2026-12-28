@@ -8,11 +8,14 @@ function setStatus(message, kind = "") {
   status.className = kind;
 }
 
-chrome.storage.local.get(["haOrigin"], ({haOrigin}) => {
-  if (!haOrigin) return;
-  originInput.value = haOrigin;
-  setStatus("Bridge-plugin is gekoppeld met deze Home Assistant-installatie.", "ok");
-});
+chrome.runtime.sendMessage({type: "bridge-status"}).then((result) => {
+  if (result?.origin) originInput.value = result.origin;
+  if (result?.paired) {
+    setStatus(`Gekoppeld · add-on online · plugin v${result.version || chrome.runtime.getManifest().version}`, "ok");
+  } else if (result?.origin) {
+    setStatus(result.error || "Niet gekoppeld met de Bridge-add-on. Maak een nieuwe koppelcode.", "error");
+  }
+}).catch(() => {});
 chrome.storage.session.get(["joulinaState"], ({joulinaState}) => {
   if (joulinaState?.origin) originInput.value = joulinaState.origin;
   if (joulinaState?.status === "connected") {

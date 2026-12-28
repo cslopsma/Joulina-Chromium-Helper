@@ -22,7 +22,28 @@ SPEC.loader.exec_module(MODULE)
 def test_pairing_token_is_one_time() -> None:
     pairing = MODULE.handle("create_pairing", {})
     assert pairing["expires_in"] > 0
-    assert MODULE.handle("consume_pairing", {"token": pairing["token"]}) == {"paired": True}
+    consumed = MODULE.handle(
+        "consume_pairing",
+        {
+            "token": pairing["token"],
+            "origin": "http://homeassistant.local",
+            "extension_version": "1.2.0",
+        },
+    )
+    assert consumed["paired"] is True
+    assert consumed["pairing_id"]
+    assert MODULE.handle(
+        "heartbeat_pairing",
+        {
+            "pairing_id": consumed["pairing_id"],
+            "origin": "http://homeassistant.local",
+            "extension_version": "1.2.0",
+        },
+    ) == {"paired": True, "online": True}
+    status = MODULE.handle("status", {})
+    assert status["paired"] is True
+    assert status["online"] is True
+    assert status["paired_clients"][0]["extension_version"] == "1.2.0"
     try:
         MODULE.handle("consume_pairing", {"token": pairing["token"]})
     except ValueError:

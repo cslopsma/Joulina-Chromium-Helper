@@ -10,7 +10,10 @@ from typing import Any
 
 PAIRING_TTL_SECONDS = 600
 SESSION_TTL_SECONDS = 600
+PAIRED_CLIENT_TTL_SECONDS = 30 * 24 * 60 * 60
+PAIRED_CLIENT_ONLINE_SECONDS = 90
 pairings: dict[str, float] = {}
+paired_clients: dict[str, dict[str, object]] = {}
 browser_sessions: dict[str, float] = {}
 
 
@@ -28,7 +31,24 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
         expires_at = pairings.pop(token, 0)
         if expires_at < now:
             raise ValueError("pairing token is expired or invalid")
-        return {"paired": True}
+        pairing_id = secrets.token_urlsafe(32)
+        paired_clients[pairing_id] = {
+            "origin": str(payload.get("origin") or ""),
+            "extension_version": str(payload.get("extension_version") or ""),
+            "paired_at": now,
+            "last_seen": now,
+        }
+        return {"paired": True, "pairing_id": pairing_id}
+    if operation == "heartbeat_pairing":
+        pairing_id = str(payload.get("pairing_id") or "")
+        client = paired_clients.get(pairing_id)
+        if not isinstance(client, dict) or now - float(client.get("last_seen") or 0) > PAIRED_CLIENT_TTL_SECONDS:
+            paired_clients.pop(pairing_id, None)
+            raise ValueError("pairing is no longer registered")
+        client["origin"] = str(payload.get("origin") or client.get("origin") or "")
+        client["extension_version"] = str(payload.get("extension_version") or client.get("extension_version") or "")
+        client["last_seen"] = now
+        return {"paired": True, "online": True}
     if operation == "start_browser_session":
         request = payload.get("request")
         if not isinstance(request, dict):
@@ -42,9 +62,24 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
         browser_sessions[token] = now + SESSION_TTL_SECONDS
         return {"browser_request": request, "expires_in": SESSION_TTL_SECONDS}
     if operation == "status":
+        clients = []
+        for pairing_id, client in list(paired_clients.items()):
+            age = now - float(client.get("last_seen") or 0)
+            if age > PAIRED_CLIENT_TTL_SECONDS:
+                paired_clients.pop(pairing_id, None)
+                continue
+            clients.append({
+                "origin": str(client.get("origin") or ""),
+                "extension_version": str(client.get("extension_version") or ""),
+                "online": age <= PAIRED_CLIENT_ONLINE_SECONDS,
+                "last_seen_age": int(max(0, age)),
+            })
         return {
             "active_pairings": len(pairings),
             "active_sessions": len(browser_sessions),
+            "paired_clients": clients,
+            "paired": bool(clients),
+            "online": any(client["online"] for client in clients),
         }
     raise ValueError(f"Unsupported operation: {operation}")
 

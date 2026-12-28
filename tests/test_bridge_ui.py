@@ -30,6 +30,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
 
     assert 'type === "pair-home-assistant"' in background
     assert 'chrome.scripting.executeScript' in background
-    assert 'chrome.storage.local.set({haOrigin: origin' in background
+    assert 'haPairingId: result.pairing_id' in background
+    assert 'message?.type === "bridge-status"' in background
     assert 'chrome.runtime.sendMessage' in popup
-    assert 'Bridge-plugin gekoppeld. Je kunt nu terug naar Tracking.' in popup
+    assert 'Gekoppeld · add-on online' in popup
+    assert 'Browserpluginverbinding' in BRIDGE_UI
+    assert 'loadConnectionStatus()' in BRIDGE_UI

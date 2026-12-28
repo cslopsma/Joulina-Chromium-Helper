@@ -12,6 +12,13 @@ async function isPairedOrigin() {
   return haOrigin === window.location.origin;
 }
 
+async function heartbeatPairing() {
+  if (!await isPairedOrigin()) return;
+  const result = await chrome.runtime.sendMessage({type: "bridge-status"})
+    .catch(() => ({ok: false, paired: false}));
+  publish({...result, heartbeat: true});
+}
+
 window.addEventListener("joulina-extension-request", async (event) => {
   const request = event.detail;
   if (!request || !/^joulina_[a-z0-9_]+$/.test(request.source || "")) return;
@@ -34,3 +41,5 @@ window.addEventListener("joulina-extension-request", async (event) => {
 });
 
 publish({ok: true, version: VERSION, updateStatus: "unknown"});
+heartbeatPairing();
+setInterval(heartbeatPairing, 30000);

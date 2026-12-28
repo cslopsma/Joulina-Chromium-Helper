@@ -84,21 +84,22 @@ async function completePairing(tabId, vaultKeys) {
   await chrome.tabs.create({url: `${state.origin}/joulina`});
 }
 
-async function postPairing(origin, token) {
+async function postPairing(origin, payload) {
   const endpoint = `${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`;
   try {
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({token}),
+      body: JSON.stringify(payload),
       cache: "no-store",
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(
-        data.error === "expired_or_invalid_pairing"
-          ? "De koppelcode is verlopen of ongeldig. Maak een nieuwe code in de Bridge-add-on."
-          : `Home Assistant gaf HTTP ${response.status} terug.`,
+        data.message
+          || (data.error === "expired_or_invalid_pairing"
+            ? "De koppelcode is verlopen of ongeldig. Maak een nieuwe code in de Bridge-add-on."
+            : `Home Assistant gaf HTTP ${response.status} terug.`),
       );
     }
     return data;
@@ -112,20 +113,21 @@ async function postPairing(origin, token) {
         const response = await fetch(pairingEndpoint, {
           method: "POST",
           headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({token: pairingToken}),
+          body: JSON.stringify(pairingToken),
           cache: "no-store",
         });
         const data = await response.json().catch(() => ({}));
         return {ok: response.ok, status: response.status, data};
       },
-      args: [endpoint, token],
+      args: [endpoint, payload],
     });
     if (!result?.result?.ok) {
       const detail = result?.result?.data || {};
       throw new Error(
-        detail.error === "expired_or_invalid_pairing"
-          ? "De koppelcode is verlopen of ongeldig. Maak een nieuwe code in de Bridge-add-on."
-          : `Koppelen via Home Assistant mislukte (HTTP ${result?.result?.status || "netwerk"}).`,
+        detail.message
+          || (detail.error === "expired_or_invalid_pairing"
+            ? "De koppelcode is verlopen of ongeldig. Maak een nieuwe code in de Bridge-add-on."
+            : `Koppelen via Home Assistant mislukte (HTTP ${result?.result?.status || "netwerk"}).`),
       );
     }
     return result.result.data;
@@ -165,8 +167,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const origin = new URL(String(message.origin || "")).origin;
         const token = String(message.token || "").trim();
         if (!token) throw new Error("Plak eerst de koppelcode uit de Bridge-add-on.");
-        await postPairing(origin, token);
-        await chrome.storage.local.set({haOrigin: origin, lastUpdateCheck: 0});
+        const result = await postPairing(origin, {
+          token,
+          origin,
+          extension_version: chrome.runtime.getManifest().version,
+        });
+        if (!result?.pairing_id) throw new Error("Bridge gaf geen koppeling-ID terug. Update eerst de add-on en plugin.");
+        await chrome.storage.local.set({
+          haOrigin: origin,
+          haPairingId: result.pairing_id,
+          lastUpdateCheck: 0,
+        });
         await chrome.storage.session.set({
           joulinaState: {
             origin,
@@ -177,6 +188,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ok: true, origin});
       } catch (error) {
         sendResponse({ok: false, error: error.message || "Koppelen via Home Assistant is mislukt."});
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "bridge-status") {
+    (async () => {
+      const {haOrigin, haPairingId} = await chrome.storage.local.get(["haOrigin", "haPairingId"]);
+      if (!haOrigin || !haPairingId) {
+        sendResponse({ok: true, paired: false, origin: haOrigin || null});
+        return;
+      }
+      try {
+        await postPairing(haOrigin, {
+          action: "heartbeat",
+          pairing_id: haPairingId,
+          origin: haOrigin,
+          extension_version: chrome.runtime.getManifest().version,
+        });
+        sendResponse({ok: true, paired: true, online: true, origin: haOrigin, version: chrome.runtime.getManifest().version});
+      } catch (error) {
+        sendResponse({ok: false, paired: false, online: false, origin: haOrigin, error: error.message});
       }
     })();
     return true;
