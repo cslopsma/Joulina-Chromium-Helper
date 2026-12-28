@@ -1,0 +1,20 @@
+{
+  "id": "joulina_chromium_helper",
+  "name": "Joulina Chromium Helper",
+  "kind": "browser_extension",
+  "version": "1.0.0",
+  "description": "Official Chromium companion for user-approved Google authentication with Joulina apps.",
+  "repository": "cslopsma/Joulina-Chromium-Helper",
+  "runtime": "chromium",
+  "targets": ["chrome", "edge"],
+  "distribution": "browser_store",
+  "updates": "browser_managed",
+  "provides": [
+    {
+      "capability": "google_auth_browser_bridge",
+      "version": "1.0.0",
+      "permissions": ["google_auth.handoff", "home_assistant.status"]
+    }
+  ],
+  "requires": []
+}

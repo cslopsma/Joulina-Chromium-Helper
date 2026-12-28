@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Joulina Google Auth</title>
+<style>
+body{width:340px;margin:0;padding:18px;font:14px sans-serif;color:#17212b;background:#f7f9fb}
+h1{font-size:18px;margin:0 0 8px}p{color:#52606d;line-height:1.4}label{display:block;margin:12px 0 6px;font-weight:600}input{box-sizing:border-box;width:100%;padding:9px;border:1px solid #aeb8c2;border-radius:4px;font:14px monospace}button{width:100%;margin-top:14px;padding:10px;border:0;border-radius:4px;background:#176b4d;color:white;font-weight:700;cursor:pointer}button:disabled{opacity:.55}#status{min-height:34px;margin-top:12px;color:#52606d}.error{color:#b42318}.ok{color:#176b4d}
+</style>
+<h1>Joulina Google Auth</h1>
+<p>Vult alleen de eenmalige koppelcode in. De helper leest geen wachtwoord en verstuurt uitsluitend OAuth- en keycallbackdata naar jouw Home Assistant.</p>
+<label for="origin">Home Assistant URL</label>
+<input id="origin" value="http://192.168.178.18" placeholder="http://homeassistant.local">
+<label for="token">Eénmalige code</label>
+<input id="token" autocomplete="off" spellcheck="false">
+<button id="connect">Open Google-koppeling</button>
+<div id="status"></div>
+<script src="popup.js"></script>

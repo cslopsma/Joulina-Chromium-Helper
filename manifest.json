@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Joulina Google Auth Helper",
+  "short_name": "Joulina Helper",
+  "version": "1.0.0",
+  "minimum_chrome_version": "109",
+  "description": "One-time Google Find My account handoff to your own Home Assistant server.",
+  "homepage_url": "https://github.com/cslopsma/Joulina-Chromium-Helper",
+  "permissions": ["cookies", "storage", "tabs", "scripting"],
+  "host_permissions": ["https://accounts.google.com/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_popup": "popup.html"},
+  "content_scripts": [
+    {
+      "matches": ["https://accounts.google.com/*"],
+      "js": ["accounts.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://accounts.google.com/encryption/unlock/*"],
+      "js": ["security-main.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://accounts.google.com/encryption/unlock/*"],
+      "js": ["security-isolated.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
