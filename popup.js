@@ -28,6 +28,7 @@ clearDiagnostics.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({type: "clear-diagnostics"});
   await refreshDiagnostics();
 });
+chrome.runtime.sendMessage({type: "popup-opened"}).finally(refreshDiagnostics);
 refreshDiagnostics();
 setInterval(refreshDiagnostics, 2000);
 

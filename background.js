@@ -186,7 +186,14 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   }
 });
 
+chrome.runtime.onInstalled.addListener(() => diagnostic("extension_installed_or_updated"));
+chrome.runtime.onStartup.addListener(() => diagnostic("extension_started"));
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "popup-opened") {
+    diagnostic("popup_opened").then(() => sendResponse({ok: true}));
+    return true;
+  }
   if (message?.type === "pair-home-assistant") {
     (async () => {
       try {
@@ -237,6 +244,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       const {haOrigin, haPairingId} = await chrome.storage.local.get(["haOrigin", "haPairingId"]);
       if (!haOrigin || !haPairingId) {
+        await diagnostic("status_not_paired", {origin: haOrigin});
         sendResponse({ok: true, paired: false, origin: haOrigin || null});
         return;
       }

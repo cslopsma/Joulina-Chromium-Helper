@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 PAIRING_TTL_SECONDS = 600
@@ -13,10 +15,40 @@ SESSION_TTL_SECONDS = 600
 PAIRED_CLIENT_TTL_SECONDS = 30 * 24 * 60 * 60
 PAIRED_CLIENT_ONLINE_SECONDS = 90
 MAX_DIAGNOSTICS = 100
+RUNTIME_DIR = Path(os.environ.get("JOULINA_RUNTIME_DIR") or ".")
+STATE_PATH = RUNTIME_DIR / "bridge-state.json"
 pairings: dict[str, float] = {}
 paired_clients: dict[str, dict[str, object]] = {}
 browser_sessions: dict[str, float] = {}
 diagnostics: list[dict[str, object]] = []
+
+
+def persist_state() -> None:
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    temp = STATE_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps({
+        "paired_clients": paired_clients,
+        "diagnostics": diagnostics[-MAX_DIAGNOSTICS:],
+    }), encoding="utf-8")
+    temp.replace(STATE_PATH)
+    STATE_PATH.chmod(0o600)
+
+
+def restore_state() -> None:
+    try:
+        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    stored_clients = state.get("paired_clients")
+    stored_diagnostics = state.get("diagnostics")
+    if isinstance(stored_clients, dict):
+        paired_clients.update(stored_clients)
+    if isinstance(stored_diagnostics, list):
+        diagnostics.extend(item for item in stored_diagnostics if isinstance(item, dict))
+        del diagnostics[:-MAX_DIAGNOSTICS]
+
+
+restore_state()
 
 
 def diagnostic(event: str, payload: dict[str, Any], *, level: str = "info", error: str = "") -> None:
@@ -30,6 +62,10 @@ def diagnostic(event: str, payload: dict[str, Any], *, level: str = "info", erro
         **({"error": error[:500]} if error else {}),
     })
     del diagnostics[:-MAX_DIAGNOSTICS]
+    persist_state()
+
+
+diagnostic("runtime_started", {})
 
 
 def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
