@@ -56,6 +56,25 @@ def test_pairing_token_is_one_time() -> None:
         raise AssertionError("pairing token was reusable")
 
 
+def test_pairing_retry_with_same_correlation_is_idempotent() -> None:
+    pairing = MODULE.handle("create_pairing", {})
+    payload = {
+        "token": pairing["token"],
+        "correlation_id": "transport-retry",
+        "origin": "http://homeassistant.local",
+        "extension_version": "1.2.12",
+    }
+
+    first = MODULE.handle("consume_pairing", payload)
+    replay = MODULE.handle("consume_pairing", payload)
+
+    assert replay == {
+        "paired": True,
+        "pairing_id": first["pairing_id"],
+        "replayed": True,
+    }
+
+
 def test_runtime_state_persists_diagnostics_without_one_time_codes(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(MODULE, "RUNTIME_DIR", tmp_path)
     monkeypatch.setattr(MODULE, "STATE_PATH", tmp_path / "bridge-state.json")

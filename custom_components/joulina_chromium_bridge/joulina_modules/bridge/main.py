@@ -20,6 +20,7 @@ RUNTIME_DIR = Path(os.environ.get("JOULINA_RUNTIME_DIR") or ".")
 STATE_PATH = RUNTIME_DIR / "bridge-state.json"
 pairings: dict[str, float] = {}
 paired_clients: dict[str, dict[str, object]] = {}
+consumed_correlations: dict[str, str] = {}
 browser_sessions: dict[str, float] = {}
 diagnostics: list[dict[str, object]] = []
 
@@ -39,6 +40,7 @@ def persist_state() -> None:
                 if len(str(fingerprint)) == 64
             },
             "paired_clients": paired_clients,
+            "consumed_correlations": consumed_correlations,
             "diagnostics": diagnostics[-MAX_DIAGNOSTICS:],
         }), encoding="utf-8")
         temp.replace(STATE_PATH)
@@ -100,6 +102,11 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
         diagnostic("pairing_created", payload)
         return {"token": token, "expires_in": PAIRING_TTL_SECONDS}
     if operation == "consume_pairing":
+        correlation_id = str(payload.get("correlation_id") or "")
+        existing_pairing_id = consumed_correlations.get(correlation_id)
+        if existing_pairing_id and existing_pairing_id in paired_clients:
+            diagnostic("pairing_replay_accepted", payload)
+            return {"paired": True, "pairing_id": existing_pairing_id, "replayed": True}
         token = str(payload.get("token") or "")
         expires_at = pairings.pop(token_fingerprint(token), 0)
         if expires_at < now:
@@ -112,6 +119,8 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
             "paired_at": now,
             "last_seen": now,
         }
+        if correlation_id:
+            consumed_correlations[correlation_id] = pairing_id
         diagnostic("pairing_accepted", payload)
         return {"paired": True, "pairing_id": pairing_id}
     if operation == "heartbeat_pairing":
