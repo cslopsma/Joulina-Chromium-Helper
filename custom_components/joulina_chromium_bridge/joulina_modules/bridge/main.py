@@ -12,9 +12,24 @@ PAIRING_TTL_SECONDS = 600
 SESSION_TTL_SECONDS = 600
 PAIRED_CLIENT_TTL_SECONDS = 30 * 24 * 60 * 60
 PAIRED_CLIENT_ONLINE_SECONDS = 90
+MAX_DIAGNOSTICS = 100
 pairings: dict[str, float] = {}
 paired_clients: dict[str, dict[str, object]] = {}
 browser_sessions: dict[str, float] = {}
+diagnostics: list[dict[str, object]] = []
+
+
+def diagnostic(event: str, payload: dict[str, Any], *, level: str = "info", error: str = "") -> None:
+    diagnostics.append({
+        "timestamp": int(time.time()),
+        "event": event,
+        "level": level,
+        "correlation_id": str(payload.get("correlation_id") or ""),
+        "origin": str(payload.get("origin") or "")[:512],
+        "extension_version": str(payload.get("extension_version") or "")[:64],
+        **({"error": error[:500]} if error else {}),
+    })
+    del diagnostics[:-MAX_DIAGNOSTICS]
 
 
 def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -25,11 +40,13 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
     if operation == "create_pairing":
         token = secrets.token_urlsafe(32)
         pairings[token] = now + PAIRING_TTL_SECONDS
+        diagnostic("pairing_created", payload)
         return {"token": token, "expires_in": PAIRING_TTL_SECONDS}
     if operation == "consume_pairing":
         token = str(payload.get("token") or "")
         expires_at = pairings.pop(token, 0)
         if expires_at < now:
+            diagnostic("pairing_rejected", payload, level="error", error="expired_or_invalid_pairing")
             raise ValueError("pairing token is expired or invalid")
         pairing_id = secrets.token_urlsafe(32)
         paired_clients[pairing_id] = {
@@ -38,16 +55,19 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
             "paired_at": now,
             "last_seen": now,
         }
+        diagnostic("pairing_accepted", payload)
         return {"paired": True, "pairing_id": pairing_id}
     if operation == "heartbeat_pairing":
         pairing_id = str(payload.get("pairing_id") or "")
         client = paired_clients.get(pairing_id)
         if not isinstance(client, dict) or now - float(client.get("last_seen") or 0) > PAIRED_CLIENT_TTL_SECONDS:
             paired_clients.pop(pairing_id, None)
+            diagnostic("heartbeat_rejected", payload, level="error", error="pairing_not_registered")
             raise ValueError("pairing is no longer registered")
         client["origin"] = str(payload.get("origin") or client.get("origin") or "")
         client["extension_version"] = str(payload.get("extension_version") or client.get("extension_version") or "")
         client["last_seen"] = now
+        diagnostic("heartbeat_accepted", payload)
         return {"paired": True, "online": True}
     if operation == "start_browser_session":
         request = payload.get("request")
@@ -80,6 +100,7 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
             "paired_clients": clients,
             "paired": bool(clients),
             "online": any(client["online"] for client in clients),
+            "diagnostics": list(reversed(diagnostics)),
         }
     raise ValueError(f"Unsupported operation: {operation}")
 

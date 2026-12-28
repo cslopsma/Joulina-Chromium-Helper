@@ -36,6 +36,11 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'Gekoppeld · add-on online' in popup
     assert 'Browserpluginverbinding' in BRIDGE_UI
     assert 'loadConnectionStatus()' in BRIDGE_UI
+    assert 'Bridge diagnostieklog' in BRIDGE_UI
+    assert 'data-copy-diagnostics' in BRIDGE_UI
+    assert 'joulinaDiagnostics' in background
+    assert 'clear-diagnostics' in background
+    assert 'Diagnostieklog' in (Path(__file__).parents[1] / 'popup.html').read_text(encoding='utf-8')
 
 
 def test_popup_remembers_drafts_and_requires_live_handshake() -> None:

@@ -44,6 +44,9 @@ def test_pairing_token_is_one_time() -> None:
     assert status["paired"] is True
     assert status["online"] is True
     assert status["paired_clients"][0]["extension_version"] == "1.2.0"
+    assert status["diagnostics"]
+    assert all("token" not in event and "pairing_id" not in event for event in status["diagnostics"])
+    assert any(event["event"] == "pairing_accepted" for event in status["diagnostics"])
     try:
         MODULE.handle("consume_pairing", {"token": pairing["token"]})
     except ValueError:

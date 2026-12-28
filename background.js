@@ -2,6 +2,24 @@ async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
 }
 
+async function diagnostic(event, detail = {}) {
+  const correlationId = detail.correlationId || crypto.randomUUID();
+  const {joulinaDiagnostics = []} = await chrome.storage.local.get("joulinaDiagnostics");
+  const safe = {
+    timestamp: Date.now(),
+    event,
+    correlationId,
+    level: detail.level || "info",
+    origin: detail.origin ? new URL(detail.origin).origin : undefined,
+    error: detail.error ? String(detail.error).slice(0, 500) : undefined,
+    extensionVersion: chrome.runtime.getManifest().version,
+  };
+  await chrome.storage.local.set({
+    joulinaDiagnostics: [...joulinaDiagnostics, safe].slice(-100),
+  });
+  return correlationId;
+}
+
 async function getState() {
   return (await chrome.storage.session.get("joulinaState")).joulinaState || null;
 }
@@ -86,6 +104,9 @@ async function completePairing(tabId, vaultKeys) {
 
 async function postPairing(origin, payload) {
   const endpoint = `${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`;
+  const correlationId = payload.correlation_id || crypto.randomUUID();
+  payload = {...payload, correlation_id: correlationId};
+  await diagnostic(payload.action === "heartbeat" ? "heartbeat_request" : "pairing_request", {correlationId, origin});
   try {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -95,6 +116,7 @@ async function postPairing(origin, payload) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      await diagnostic("pairing_http_error", {correlationId, origin, level: "error", error: `HTTP ${response.status}: ${data.message || data.error || "unknown"}`});
       throw new Error(
         data.message
           || (data.error === "expired_or_invalid_pairing"
@@ -102,8 +124,10 @@ async function postPairing(origin, payload) {
             : `Home Assistant gaf HTTP ${response.status} terug.`),
       );
     }
+    await diagnostic(payload.action === "heartbeat" ? "heartbeat_accepted" : "pairing_accepted", {correlationId, origin});
     return data;
   } catch (error) {
+    await diagnostic("pairing_fallback", {correlationId, origin, level: "warn", error: error?.message});
     const tabs = await chrome.tabs.query({url: `${origin}/*`});
     const target = tabs.find((tab) => tab.id);
     if (!target) throw error;
@@ -123,6 +147,7 @@ async function postPairing(origin, payload) {
     });
     if (!result?.result?.ok) {
       const detail = result?.result?.data || {};
+      await diagnostic("pairing_fallback_error", {correlationId, origin, level: "error", error: detail.message || detail.error || `HTTP ${result?.result?.status || "network"}`});
       throw new Error(
         detail.message
           || (detail.error === "expired_or_invalid_pairing"
@@ -130,6 +155,7 @@ async function postPairing(origin, payload) {
             : `Koppelen via Home Assistant mislukte (HTTP ${result?.result?.status || "netwerk"}).`),
       );
     }
+    await diagnostic(payload.action === "heartbeat" ? "heartbeat_accepted_fallback" : "pairing_accepted_fallback", {correlationId, origin});
     return result.result.data;
   }
 }
@@ -167,10 +193,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const origin = new URL(String(message.origin || "")).origin;
         const token = String(message.token || "").trim();
         if (!token) throw new Error("Plak eerst de koppelcode uit de Bridge-add-on.");
+        const correlationId = crypto.randomUUID();
+        await diagnostic("pairing_started", {correlationId, origin});
         const result = await postPairing(origin, {
           token,
           origin,
           extension_version: chrome.runtime.getManifest().version,
+          correlation_id: correlationId,
         });
         if (!result?.pairing_id) throw new Error("Bridge gaf geen koppeling-ID terug. Update eerst de add-on en plugin.");
         await chrome.storage.local.set({
@@ -188,9 +217,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
         sendResponse({ok: true, origin});
       } catch (error) {
+        await diagnostic("pairing_failed", {origin: message.origin, level: "error", error: error.message});
         sendResponse({ok: false, error: error.message || "Koppelen via Home Assistant is mislukt."});
       }
     })();
+    return true;
+  }
+  if (message?.type === "diagnostics") {
+    chrome.storage.local.get("joulinaDiagnostics", ({joulinaDiagnostics = []}) => {
+      sendResponse({ok: true, events: joulinaDiagnostics.slice(-100)});
+    });
+    return true;
+  }
+  if (message?.type === "clear-diagnostics") {
+    chrome.storage.local.set({joulinaDiagnostics: []}).then(() => sendResponse({ok: true}));
     return true;
   }
   if (message?.type === "bridge-status") {

@@ -2,6 +2,34 @@ const originInput = document.querySelector("#origin");
 const pairTokenInput = document.querySelector("#pair-token");
 const connect = document.querySelector("#connect");
 const status = document.querySelector("#status");
+const diagnostics = document.querySelector("#diagnostics");
+const copyDiagnostics = document.querySelector("#copy-diagnostics");
+const clearDiagnostics = document.querySelector("#clear-diagnostics");
+
+function formatDiagnostics(events) {
+  if (!events?.length) return "Nog geen gebeurtenissen.";
+  return [...events].reverse().map((event) => {
+    const time = new Date(event.timestamp).toLocaleTimeString("nl-NL");
+    return `${time} [${event.level || "info"}] ${event.event}\n  id=${event.correlationId || "-"}${event.origin ? `\n  origin=${event.origin}` : ""}${event.error ? `\n  fout=${event.error}` : ""}`;
+  }).join("\n\n");
+}
+
+async function refreshDiagnostics() {
+  const result = await chrome.runtime.sendMessage({type: "diagnostics"}).catch(() => ({events: []}));
+  diagnostics.textContent = formatDiagnostics(result?.events || []);
+}
+
+copyDiagnostics.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(diagnostics.textContent);
+  copyDiagnostics.textContent = "Gekopieerd";
+  setTimeout(() => { copyDiagnostics.textContent = "Log kopiëren"; }, 1500);
+});
+clearDiagnostics.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({type: "clear-diagnostics"});
+  await refreshDiagnostics();
+});
+refreshDiagnostics();
+setInterval(refreshDiagnostics, 2000);
 
 function setStatus(message, kind = "") {
   status.textContent = message;
