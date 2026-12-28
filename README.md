@@ -1,15 +1,15 @@
-# Joulina Chromium Helper
+# Joulina Chromium Bridge
 
-Standalone Joulina browser-extension app for Chrome and Edge. It sits beside other Joulina apps above Joulina Apps Core and is not a Tracking module or Home Assistant add-on.
+Standalone Joulina browser-extension add-on for Chrome and Edge. It bridges approved Joulina browser capability requests to the normal browser. Tracking is a consumer of this bridge for its Google Find My callback; the bridge itself is not a Google Find My or Tracking component.
 
 ## Responsibility
 
-- Tracking owns the Google Find My account flow and creates the short-lived pairing code.
-- This helper opens Google in a normal browser tab and returns only the one-time OAuth and vault callback.
-- Joulina Apps Core is the foundation that installs, resolves, and mediates capabilities between apps and add-ons.
+- Joulina Apps Core resolves browser capability requests between apps and companion add-ons.
+- Tracking owns its Google Find My account flow and may request a browser callback through this bridge.
+- The bridge opens the requested normal-browser session and returns only the approved one-time callback.
 - Chrome or Edge owns production installation and seamless updates after the first store installation.
 
-Tracking integration is intentionally declared through the `google_auth_browser_bridge` capability in `joulina-app.json`. The apps do not import each other's source code.
+The bridge advertises `browser_bridge` in `joulina-app.json`. Tracking may consume it, but no app imports another app's source code.
 
 ## Production install and updates
 
