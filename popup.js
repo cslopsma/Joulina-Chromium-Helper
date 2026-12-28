@@ -39,7 +39,7 @@ connect.addEventListener("click", async () => {
     await registerHomeAssistant(origin);
     const pairToken = pairTokenInput.value.trim();
     if (pairToken) {
-      const pairResponse = await fetch(`${origin}/api/joulina_chromium_bridge/plugin_pair`, {
+      const pairResponse = await fetch(`${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({token: pairToken}),

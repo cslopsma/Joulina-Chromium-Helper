@@ -27,9 +27,12 @@ class JoulinaChromiumBridge extends HTMLElement {
   async downloadPlugin() {
     const response = await this._hass.callWS({
       type: "call_service",
-      domain: "joulina_chromium_bridge",
-      service: "download_plugin",
-      service_data: {},
+      domain: "joulina_app_store",
+      service: "download_runtime_asset",
+      service_data: {
+        owner: "joulina_chromium_bridge",
+        asset: "plugin",
+      },
       return_response: true,
     });
     const result = response?.response || response;
@@ -47,8 +50,14 @@ class JoulinaChromiumBridge extends HTMLElement {
   async createPairing() {
     const response = await this._hass.callWS({
       type: "call_service",
-      domain: "joulina_chromium_bridge",
-      service: "create_pairing",
+      domain: "joulina_app_store",
+      service: "call_runtime_module",
+      service_data: {
+        owner: "joulina_chromium_bridge",
+        module: "bridge",
+        operation: "create_pairing",
+        payload: {},
+      },
       return_response: true,
     });
     const result = response?.response || response;
