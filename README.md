@@ -11,7 +11,7 @@ After installing the add-on in Joulina, open its own panel. From that panel, dow
 - The bridge opens the requested normal-browser session and returns only the approved one-time callback.
 - Chrome or Edge owns production installation and seamless updates after the first store installation.
 
-The bridge advertises `browser_bridge` in `joulina-app.json`. Tracking may consume it, but no app imports another app's source code.
+The bridge advertises `browser_bridge` in `joulina-app.json` and exposes `joulina_chromium_bridge.start_browser_session`. Tracking requests Google sessions through Joulina Core's capability router; Core verifies the consumer permission before Bridge approves the request. No app imports another app's source code.
 
 ## Production install and updates
 

@@ -1,6 +1,5 @@
 const originInput = document.querySelector("#origin");
 const pairTokenInput = document.querySelector("#pair-token");
-const tokenInput = document.querySelector("#token");
 const connect = document.querySelector("#connect");
 const status = document.querySelector("#status");
 
@@ -26,7 +25,6 @@ async function registerHomeAssistant(origin) {
     runAt: "document_start",
     persistAcrossSessions: true,
   }]);
-  await chrome.storage.local.set({haOrigin: origin, lastUpdateCheck: 0});
 }
 
 connect.addEventListener("click", async () => {
@@ -36,7 +34,6 @@ connect.addEventListener("click", async () => {
     const parsed = new URL(originInput.value.trim());
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("URL moet met http of https beginnen");
     const origin = parsed.origin;
-    const token = tokenInput.value.trim();
     const granted = await chrome.permissions.request({origins: [`${origin}/*`]});
     if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
     await registerHomeAssistant(origin);
@@ -48,33 +45,14 @@ connect.addEventListener("click", async () => {
         body: JSON.stringify({token: pairToken}),
       });
       if (!pairResponse.ok) throw new Error("Add-on koppelcode is verlopen of ongeldig");
-      await chrome.storage.local.set({haOrigin: origin});
+      await chrome.storage.local.set({haOrigin: origin, lastUpdateCheck: 0});
     }
-    if (!pairToken && !(await chrome.storage.local.get("haOrigin")).haOrigin) {
+    const pairedOrigin = (await chrome.storage.local.get("haOrigin")).haOrigin;
+    if (!pairToken && pairedOrigin !== origin) {
       throw new Error("Koppel eerst de plugin met de code uit de Bridge-add-on");
     }
-    if (!token) {
-      setStatus("Bridge-plugin gekoppeld. Open daarna een Joulina-app om een browserflow te starten.", "ok");
-      connect.disabled = false;
-      return;
-    }
-    const result = await chrome.runtime.sendMessage({
-      type: "start",
-      request: {
-        capability: "browser_bridge",
-        version: "1.0",
-        origin,
-        token,
-        callback_path: "/api/joulina_tracking/google_auth_handoff",
-        flow: {
-          id: "google_auth",
-          start_url: "https://accounts.google.com/EmbeddedSetup",
-          login_message: "Log in bij Google",
-        },
-      },
-    });
-    if (!result?.ok) throw new Error(result?.error || "Koppeling starten mislukt");
-    setStatus("Open Google in het nieuwe tabblad en rond de login af.", "ok");
+    setStatus("Bridge-plugin gekoppeld. Start de Google-flow vanuit Tracking.", "ok");
+    connect.disabled = false;
   } catch (error) {
     setStatus(error.message || String(error), "error");
     connect.disabled = false;

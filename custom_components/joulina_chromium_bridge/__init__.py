@@ -6,6 +6,7 @@ import base64
 from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.panel_custom import async_register_panel
@@ -52,7 +53,7 @@ class PluginPairView(HomeAssistantView):
     async def post(self, request: web.Request) -> web.Response:
         try:
             payload = await request.json()
-            result = await call_bridge_module(
+            await call_bridge_module(
                 self.hass, "consume_pairing", {"token": str(payload.get("token") or "")}
             )
             return web.json_response(
@@ -73,6 +74,14 @@ async def async_setup(hass, config: dict[str, Any]) -> bool:
 
     async def create_pairing(call) -> dict[str, Any]:
         return await call_bridge_module(hass, "create_pairing")
+
+    async def start_browser_session(call) -> dict[str, Any]:
+        request = call.data.get("request")
+        if not isinstance(request, dict):
+            raise HomeAssistantError("Browser session request is required")
+        return await call_bridge_module(
+            hass, "start_browser_session", {"request": request}
+        )
 
     async def download_plugin(call) -> dict[str, Any]:
         plugin_path = Path(__file__).parent / "plugin" / "JoulinaChromiumPlugin.zip"
@@ -99,6 +108,15 @@ async def async_setup(hass, config: dict[str, Any]) -> bool:
             DOMAIN,
             "create_pairing",
             create_pairing,
+            supports_response=SupportsResponse.ONLY,
+        )
+    if not hass.services.has_service(DOMAIN, "start_browser_session"):
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "start_browser_session",
+            start_browser_session,
+            schema=vol.Schema({vol.Required("request"): dict}),
             supports_response=SupportsResponse.ONLY,
         )
 

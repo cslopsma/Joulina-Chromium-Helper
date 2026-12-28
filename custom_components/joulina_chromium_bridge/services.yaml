@@ -5,3 +5,13 @@ download_plugin:
 create_pairing:
   name: Create browser plugin pairing
   description: Create one short-lived token for the separately installed Chrome/Edge plugin.
+
+start_browser_session:
+  name: Start browser session through Bridge
+  description: Validate and approve one app-owned browser request for the paired Chromium plugin.
+  fields:
+    request:
+      name: Browser session request
+      required: true
+      selector:
+        object:

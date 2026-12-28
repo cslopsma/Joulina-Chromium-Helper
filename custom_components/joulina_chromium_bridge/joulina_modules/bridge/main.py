@@ -9,7 +9,9 @@ import time
 from typing import Any
 
 PAIRING_TTL_SECONDS = 600
+SESSION_TTL_SECONDS = 600
 pairings: dict[str, float] = {}
+browser_sessions: dict[str, float] = {}
 
 
 def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -27,8 +29,23 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
         if expires_at < now:
             raise ValueError("pairing token is expired or invalid")
         return {"paired": True}
+    if operation == "start_browser_session":
+        request = payload.get("request")
+        if not isinstance(request, dict):
+            raise ValueError("browser session request is required")
+        token = str(request.get("token") or "")
+        if not token:
+            raise ValueError("browser session token is required")
+        for session_token, expires_at in list(browser_sessions.items()):
+            if expires_at < now:
+                browser_sessions.pop(session_token, None)
+        browser_sessions[token] = now + SESSION_TTL_SECONDS
+        return {"browser_request": request, "expires_in": SESSION_TTL_SECONDS}
     if operation == "status":
-        return {"active_pairings": len(pairings)}
+        return {
+            "active_pairings": len(pairings),
+            "active_sessions": len(browser_sessions),
+        }
     raise ValueError(f"Unsupported operation: {operation}")
 
 

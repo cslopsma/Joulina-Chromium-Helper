@@ -7,9 +7,24 @@ function publish(detail) {
   window.dispatchEvent(new CustomEvent("joulina-extension-status", {detail: {...detail, source: SOURCE}}));
 }
 
+async function isPairedOrigin() {
+  const {haOrigin} = await chrome.storage.local.get("haOrigin");
+  return haOrigin === window.location.origin;
+}
+
 window.addEventListener("joulina-extension-request", async (event) => {
   const request = event.detail;
   if (!request || !/^joulina_[a-z0-9_]+$/.test(request.source || "")) return;
+  if (!await isPairedOrigin()) {
+    publish({
+      ok: false,
+      paired: false,
+      version: VERSION,
+      requestId: request.requestId,
+      error: "Koppel de plugin eerst via de Chromium Bridge-add-on",
+    });
+    return;
+  }
   const message = request.type === "browser-session"
     ? {type: "start", request: request.session}
     : {type: "check-update", requestUpdate: request.type === "check-update"};

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import sys
 from pathlib import Path
 
 MODULE_PATH = (
@@ -30,3 +29,24 @@ def test_pairing_token_is_one_time() -> None:
         pass
     else:
         raise AssertionError("pairing token was reusable")
+
+
+def test_bridge_approves_capability_browser_session() -> None:
+    request = {
+        "capability": "browser_bridge",
+        "version": "1.0",
+        "token": "tracking-session",
+        "callback_path": "/api/joulina_tracking/google_auth_handoff",
+        "flow": {
+            "id": "google_auth",
+            "start_url": "https://accounts.google.com/EmbeddedSetup",
+        },
+    }
+
+    result = MODULE.handle(
+        "start_browser_session", {"request": request}
+    )
+
+    assert result["browser_request"] == request
+    assert result["expires_in"] > 0
+    assert MODULE.handle("status", {})["active_sessions"] == 1
