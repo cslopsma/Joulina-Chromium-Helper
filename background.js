@@ -113,6 +113,25 @@ async function completePairing(tabId, vaultKeys) {
   await chrome.tabs.create({url: `${state.origin}/joulina`});
 }
 
+async function waitForTabOrigin(tabId, origin, correlationId) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    await diagnostic("pairing_transport_tab_status", {
+      correlationId,
+      origin,
+      detail: `status=${tab?.status || "missing"} url=${tab?.url || ""}`,
+    });
+    if (tab?.status === "complete" && tab.url) {
+      try {
+        if (new URL(tab.url).origin === origin) return tab;
+      } catch {}
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`Home Assistant-tab werd niet tijdig geladen (${origin})`);
+}
+
 async function postPairing(origin, payload) {
   const endpoint = `${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`;
   const correlationId = payload.correlation_id || crypto.randomUUID();
@@ -127,6 +146,12 @@ async function postPairing(origin, payload) {
     detail: target?.id ? `tab=${target.id}` : "",
   });
   try {
+    const readyTab = await waitForTabOrigin(target.id, origin, correlationId);
+    await diagnostic("pairing_transport_tab_ready", {
+      correlationId,
+      origin,
+      detail: `url=${readyTab.url}`,
+    });
     const [result] = await chrome.scripting.executeScript({
       target: {tabId: target.id},
       func: async (pairingEndpoint, pairingPayload) => {
@@ -141,7 +166,17 @@ async function postPairing(origin, payload) {
             signal: controller.signal,
           });
           const data = await response.json().catch(() => ({}));
-          return {ok: response.ok, status: response.status, data};
+          return {ok: response.ok, status: response.status, data, url: pairingEndpoint};
+        } catch (error) {
+          return {
+            ok: false,
+            status: "network",
+            data: {
+              error: "fetch_failed",
+              message: `${error.name}: ${error.message}`,
+            },
+            url: pairingEndpoint,
+          };
         } finally {
           clearTimeout(timer);
         }
@@ -155,6 +190,8 @@ async function postPairing(origin, payload) {
         origin,
         level: "error",
         error: detail.message || detail.error || `HTTP ${result?.result?.status || "network"}`,
+        detail: result?.result?.url || endpoint,
+        exceptionType: detail.message?.split(":", 1)[0] || "",
       });
       throw new Error(
         detail.message
