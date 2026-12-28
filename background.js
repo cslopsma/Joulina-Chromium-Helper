@@ -190,6 +190,15 @@ chrome.runtime.onInstalled.addListener(() => diagnostic("extension_installed_or_
 chrome.runtime.onStartup.addListener(() => diagnostic("extension_started"));
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "popup-diagnostic") {
+    diagnostic(message.event || "popup_event", {
+      correlationId: message.correlationId,
+      origin: message.origin,
+      level: message.level,
+      error: message.error,
+    }).then(() => sendResponse({ok: true}));
+    return true;
+  }
   if (message?.type === "popup-opened") {
     diagnostic("popup_opened").then(() => sendResponse({ok: true}));
     return true;
@@ -200,7 +209,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const origin = new URL(String(message.origin || "")).origin;
         const token = String(message.token || "").trim();
         if (!token) throw new Error("Plak eerst de koppelcode uit de Bridge-add-on.");
-        const correlationId = crypto.randomUUID();
+        const correlationId = message.correlationId || crypto.randomUUID();
         await diagnostic("pairing_started", {correlationId, origin});
         const result = await postPairing(origin, {
           token,

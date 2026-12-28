@@ -78,25 +78,31 @@ async function registerHomeAssistant(origin) {
 
 connect.addEventListener("click", async () => {
   connect.disabled = true;
+  const correlationId = crypto.randomUUID();
+  await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_button_clicked", correlationId}).catch(() => {});
   setStatus("Home Assistant-toegang aanvragen…");
   try {
     const parsed = new URL(originInput.value.trim());
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("URL moet met http of https beginnen");
     const origin = parsed.origin;
-    await chrome.storage.local.set({haOriginDraft: origin});
     const granted = await chrome.permissions.request({origins: [`${origin}/*`]});
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: granted ? "origin_permission_granted" : "origin_permission_denied", correlationId, origin, level: granted ? "info" : "error"}).catch(() => {});
     if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
+    await chrome.storage.local.set({haOriginDraft: origin});
     await registerHomeAssistant(origin);
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "content_script_registered", correlationId, origin}).catch(() => {});
     const pairToken = pairTokenInput.value.trim();
     if (!pairToken) {
       const pairedOrigin = (await chrome.storage.local.get("haOrigin")).haOrigin;
       if (pairedOrigin !== origin) throw new Error("Plak de koppelcode uit de Bridge-add-on om deze Home Assistant-origin te koppelen.");
     } else {
       setStatus("Koppelcode controleren bij Home Assistant…");
+      await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_request_sending", correlationId, origin}).catch(() => {});
       const result = await chrome.runtime.sendMessage({
         type: "pair-home-assistant",
         origin,
         token: pairToken,
+        correlationId,
       });
       if (!result?.ok) throw new Error(result?.error || "Koppelen via Home Assistant is mislukt.");
       pairTokenInput.value = "";
@@ -108,6 +114,7 @@ connect.addEventListener("click", async () => {
   } catch (error) {
     const pairToken = pairTokenInput.value.trim();
     if (pairToken) await chrome.storage.session.set({haPairTokenDraft: pairToken});
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_popup_failed", correlationId, origin: originInput.value.trim(), level: "error", error: error.message || String(error)}).catch(() => {});
     setStatus(error.message || String(error), "error");
     connect.disabled = false;
   }

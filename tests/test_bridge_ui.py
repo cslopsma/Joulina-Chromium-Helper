@@ -52,6 +52,8 @@ def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
 
     assert 'haOriginDraft' in popup
     assert 'haPairTokenDraft' in popup
+    assert 'pairing_button_clicked' in popup
+    assert popup.index('chrome.permissions.request') < popup.index('chrome.storage.local.set({haOriginDraft: origin})')
     assert 'checkPairingStatus()' in popup
     assert 'if (!live?.paired)' in popup
     assert "Status wordt gecontroleerd" in html
