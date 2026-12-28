@@ -1,4 +1,5 @@
 const originInput = document.querySelector("#origin");
+const pairTokenInput = document.querySelector("#pair-token");
 const tokenInput = document.querySelector("#token");
 const connect = document.querySelector("#connect");
 const status = document.querySelector("#status");
@@ -36,10 +37,27 @@ connect.addEventListener("click", async () => {
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("URL moet met http of https beginnen");
     const origin = parsed.origin;
     const token = tokenInput.value.trim();
-    if (!token) throw new Error("Vul de eenmalige koppelcode in");
     const granted = await chrome.permissions.request({origins: [`${origin}/*`]});
     if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
     await registerHomeAssistant(origin);
+    const pairToken = pairTokenInput.value.trim();
+    if (pairToken) {
+      const pairResponse = await fetch(`${origin}/api/joulina_chromium_bridge/plugin_pair`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({token: pairToken}),
+      });
+      if (!pairResponse.ok) throw new Error("Add-on koppelcode is verlopen of ongeldig");
+      await chrome.storage.local.set({haOrigin: origin});
+    }
+    if (!pairToken && !(await chrome.storage.local.get("haOrigin")).haOrigin) {
+      throw new Error("Koppel eerst de plugin met de code uit de Bridge-add-on");
+    }
+    if (!token) {
+      setStatus("Bridge-plugin gekoppeld. Open daarna een Joulina-app om een browserflow te starten.", "ok");
+      connect.disabled = false;
+      return;
+    }
     const result = await chrome.runtime.sendMessage({
       type: "start",
       request: {

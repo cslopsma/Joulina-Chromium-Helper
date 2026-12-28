@@ -9,8 +9,10 @@ h1{font-size:18px;margin:0 0 8px}p{color:#52606d;line-height:1.4}label{display:b
 <p>Verbindt Joulina veilig met Chrome of Edge voor een goedgekeurd browserverzoek. De huidige Tracking-app gebruikt deze bridge voor een eenmalige Google-callback; zij ontvangt geen browserwachtwoorden.</p>
 <label for="origin">Home Assistant URL</label>
 <input id="origin" value="http://192.168.178.18" placeholder="http://homeassistant.local">
-<label for="token">Eénmalige code</label>
+<label for="pair-token">Add-on koppelcode (eerste installatie)</label>
+<input id="pair-token" autocomplete="off" spellcheck="false" placeholder="Code uit de Joulina Chromium Bridge-add-on">
+<label for="token">Eénmalige Tracking-code</label>
 <input id="token" autocomplete="off" spellcheck="false">
-<button id="connect">Open Google-koppeling</button>
+<button id="connect">Koppel Bridge-plugin</button>
 <div id="status"></div>
 <script src="popup.js"></script>

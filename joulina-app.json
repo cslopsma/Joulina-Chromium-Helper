@@ -2,15 +2,19 @@
   "id": "joulina_chromium_bridge",
   "name": "Joulina Chromium Bridge",
   "category": "addon",
-  "kind": "browser_extension",
-  "runtime": "browser_extension",
-  "version": "1.0.2",
-  "description": "Official bridge between Joulina and Chrome/Edge for approved browser capability requests.",
+  "kind": "addon",
+  "runtime": "joulina_addon",
+  "version": "1.1.0",
+  "description": "Joulina add-on that manages browser bridge pairing and distributes the Chrome/Edge plugin.",
   "repository": "cslopsma/Joulina-Chromium-Helper",
-  "browser": "chromium",
-  "targets": ["chrome", "edge"],
-  "distribution": "browser_store",
-  "updates": "browser_managed",
+  "plugin": {
+    "filename": "JoulinaChromiumPlugin.zip",
+    "runtime": "browser_extension",
+    "browser": "chromium",
+    "targets": ["chrome", "edge"],
+    "distribution": "addon",
+    "updates": "addon_managed"
+  },
   "provides": [
     {
       "capability": "browser_bridge",

@@ -1,6 +1,8 @@
 # Joulina Chromium Bridge
 
-Standalone Joulina browser-extension add-on for Chrome and Edge. It bridges approved Joulina browser capability requests to the normal browser. Tracking is a consumer of this bridge for its Google Find My callback; the bridge itself is not a Google Find My or Tracking component.
+Installable Joulina add-on above Core. The add-on owns its runtime module, pairing state, management panel, and the child Chrome/Edge plugin artifact. Tracking is a consumer of the bridge for its Google Find My callback; the bridge itself is not a Google Find My or Tracking component.
+
+After installing the add-on in Joulina, open its own panel. From that panel, download the bundled browser plugin and pair it once to your Home Assistant origin. Product-specific setup remains inside the Bridge add-on; Core only installs, opens, monitors, and updates the add-on.
 
 ## Responsibility
 

@@ -1,0 +1,38 @@
+name: Release Joulina Chromium Bridge
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build browser plugin artifact
+        run: |
+          set -euo pipefail
+          plugin_dir="custom_components/joulina_chromium_bridge/plugin"
+          mkdir -p "$plugin_dir"
+          zip -j "$plugin_dir/JoulinaChromiumPlugin.zip" \
+            manifest.json \
+            background.js \
+            popup.html \
+            popup.js \
+            accounts.js \
+            ha-bridge.js \
+            security-main.js \
+            security-isolated.js
+      - name: Package Bridge add-on
+        working-directory: custom_components/joulina_chromium_bridge
+        run: |
+          zip -r JoulinaChromiumBridge.zip .
+          sha256sum JoulinaChromiumBridge.zip > SHA256SUMS
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            custom_components/joulina_chromium_bridge/JoulinaChromiumBridge.zip
+            custom_components/joulina_chromium_bridge/SHA256SUMS
