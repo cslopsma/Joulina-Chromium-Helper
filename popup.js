@@ -64,18 +64,6 @@ originInput.addEventListener("input", () => chrome.storage.local.set({haOriginDr
 pairTokenInput.addEventListener("input", () => chrome.storage.session.set({haPairTokenDraft: pairTokenInput.value.trim()}));
 checkPairingStatus();
 
-async function registerHomeAssistant(origin) {
-  const id = "joulina-home-assistant";
-  await chrome.scripting.unregisterContentScripts({ids: [id]}).catch(() => {});
-  await chrome.scripting.registerContentScripts([{
-    id,
-    matches: [`${origin}/*`],
-    js: ["ha-bridge.js"],
-    runAt: "document_start",
-    persistAcrossSessions: true,
-  }]);
-}
-
 connect.addEventListener("click", async () => {
   connect.disabled = true;
   const correlationId = crypto.randomUUID();
@@ -83,52 +71,18 @@ connect.addEventListener("click", async () => {
   setStatus("Home Assistant-toegang aanvragen…");
   try {
     const rawOrigin = originInput.value.trim();
-    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_validation_started", correlationId, origin: rawOrigin}).catch(() => {});
-    let parsed;
-    try {
-      parsed = new URL(rawOrigin);
-    } catch (error) {
-      await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_invalid", correlationId, level: "error", error: `${error.name}: ${error.message}`}).catch(() => {});
-      throw error;
-    }
+    const parsed = new URL(rawOrigin);
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("URL moet met http of https beginnen");
     const origin = parsed.origin;
-    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_validated", correlationId, origin}).catch(() => {});
-    const permissionPattern = `${origin}/*`;
-    const permissionStartedAt = Date.now();
-    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_permission_requested", correlationId, origin, detail: permissionPattern}).catch(() => {});
-    let granted;
-    try {
-      granted = await chrome.permissions.request({origins: [permissionPattern]});
-    } catch (error) {
-      await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "origin_permission_exception", correlationId, origin, level: "error", error: `${error.name}: ${error.message}`, durationMs: Date.now() - permissionStartedAt}).catch(() => {});
-      throw error;
-    }
-    const runtimeError = chrome.runtime.lastError?.message || "";
-    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: granted ? "origin_permission_granted" : "origin_permission_denied", correlationId, origin, level: granted ? "info" : "error", detail: permissionPattern, error: runtimeError, durationMs: Date.now() - permissionStartedAt}).catch(() => {});
-    if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
-    await chrome.storage.local.set({haOriginDraft: origin});
-    await registerHomeAssistant(origin);
-    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "content_script_registered", correlationId, origin}).catch(() => {});
     const pairToken = pairTokenInput.value.trim();
-    if (!pairToken) {
-      const pairedOrigin = (await chrome.storage.local.get("haOrigin")).haOrigin;
-      if (pairedOrigin !== origin) throw new Error("Plak de koppelcode uit de Bridge-add-on om deze Home Assistant-origin te koppelen.");
-    } else {
-      setStatus("Koppelcode controleren bij Home Assistant…");
-      await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_request_sending", correlationId, origin}).catch(() => {});
-      const result = await chrome.runtime.sendMessage({
-        type: "pair-home-assistant",
-        origin,
-        token: pairToken,
-        correlationId,
-      });
-      if (!result?.ok) throw new Error(result?.error || "Koppelen via Home Assistant is mislukt.");
-      pairTokenInput.value = "";
-      await chrome.storage.session.remove("haPairTokenDraft");
-      const live = await checkPairingStatus();
-      if (!live?.paired) throw new Error(live?.error || "Koppeling is aangemaakt maar de live Bridge-status kon niet worden bevestigd.");
-    }
+    await chrome.storage.local.set({haOriginDraft: origin});
+    await chrome.storage.session.set({haPairTokenDraft: pairToken});
+    await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "connect_tab_opening", correlationId, origin}).catch(() => {});
+    const connectUrl = new URL(chrome.runtime.getURL("connect.html"));
+    connectUrl.searchParams.set("origin", origin);
+    connectUrl.searchParams.set("correlation", correlationId);
+    await chrome.tabs.create({url: connectUrl.href});
+    setStatus("Koppeltabblad geopend. Voltooi de toestemming daar.");
     connect.disabled = false;
   } catch (error) {
     const pairToken = pairTokenInput.value.trim();

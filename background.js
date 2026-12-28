@@ -201,6 +201,28 @@ chrome.runtime.onInstalled.addListener(() => diagnostic("extension_installed_or_
 chrome.runtime.onStartup.addListener(() => diagnostic("extension_started"));
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "register-home-assistant") {
+    (async () => {
+      try {
+        const origin = new URL(String(message.origin || "")).origin;
+        const id = "joulina-home-assistant";
+        await chrome.scripting.unregisterContentScripts({ids: [id]}).catch(() => {});
+        await chrome.scripting.registerContentScripts([{
+          id,
+          matches: [`${origin}/*`],
+          js: ["ha-bridge.js"],
+          runAt: "document_start",
+          persistAcrossSessions: true,
+        }]);
+        await diagnostic("content_script_registered", {correlationId: message.correlationId, origin});
+        sendResponse({ok: true, origin});
+      } catch (error) {
+        await diagnostic("content_script_registration_failed", {correlationId: message.correlationId, origin: message.origin, level: "error", error: error.message});
+        sendResponse({ok: false, error: error.message});
+      }
+    })();
+    return true;
+  }
   if (message?.type === "popup-diagnostic") {
     diagnostic(message.event || "popup_event", {
       correlationId: message.correlationId,

@@ -13,6 +13,8 @@ COMPONENT = ROOT / "custom_components" / "joulina_chromium_bridge"
 PLUGIN_SOURCES = (
     "manifest.json",
     "background.js",
+    "connect.html",
+    "connect.js",
     "popup.html",
     "popup.js",
     "accounts.js",
