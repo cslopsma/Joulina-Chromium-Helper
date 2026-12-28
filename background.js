@@ -84,6 +84,54 @@ async function completePairing(tabId, vaultKeys) {
   await chrome.tabs.create({url: `${state.origin}/joulina`});
 }
 
+async function postPairing(origin, token) {
+  const endpoint = `${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`;
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({token}),
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(
+        data.error === "expired_or_invalid_pairing"
+          ? "De koppelcode is verlopen of ongeldig. Maak een nieuwe code in de Bridge-add-on."
+          : `Home Assistant gaf HTTP ${response.status} terug.`,
+      );
+    }
+    return data;
+  } catch (error) {
+    const tabs = await chrome.tabs.query({url: `${origin}/*`});
+    const target = tabs.find((tab) => tab.id);
+    if (!target) throw error;
+    const [result] = await chrome.scripting.executeScript({
+      target: {tabId: target.id},
+      func: async (pairingEndpoint, pairingToken) => {
+        const response = await fetch(pairingEndpoint, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({token: pairingToken}),
+          cache: "no-store",
+        });
+        const data = await response.json().catch(() => ({}));
+        return {ok: response.ok, status: response.status, data};
+      },
+      args: [endpoint, token],
+    });
+    if (!result?.result?.ok) {
+      const detail = result?.result?.data || {};
+      throw new Error(
+        detail.error === "expired_or_invalid_pairing"
+          ? "De koppelcode is verlopen of ongeldig. Maak een nieuwe code in de Bridge-add-on."
+          : `Koppelen via Home Assistant mislukte (HTTP ${result?.result?.status || "netwerk"}).`,
+      );
+    }
+    return result.result.data;
+  }
+}
+
 async function checkForUpdate(sender, requestUpdate) {
   const {haOrigin, lastUpdateCheck = 0} = await chrome.storage.local.get(["haOrigin", "lastUpdateCheck"]);
   const senderOrigin = sender.url ? new URL(sender.url).origin : "";
@@ -111,6 +159,28 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "pair-home-assistant") {
+    (async () => {
+      try {
+        const origin = new URL(String(message.origin || "")).origin;
+        const token = String(message.token || "").trim();
+        if (!token) throw new Error("Plak eerst de koppelcode uit de Bridge-add-on.");
+        await postPairing(origin, token);
+        await chrome.storage.local.set({haOrigin: origin, lastUpdateCheck: 0});
+        await chrome.storage.session.set({
+          joulinaState: {
+            origin,
+            status: "connected",
+            message: "Bridge-plugin gekoppeld en gereed voor Tracking.",
+          },
+        });
+        sendResponse({ok: true, origin});
+      } catch (error) {
+        sendResponse({ok: false, error: error.message || "Koppelen via Home Assistant is mislukt."});
+      }
+    })();
+    return true;
+  }
   if (message?.type === "start") {
     startPairing(message.request)
       .then(sendResponse)

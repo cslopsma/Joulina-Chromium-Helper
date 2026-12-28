@@ -8,11 +8,16 @@ function setStatus(message, kind = "") {
   status.className = kind;
 }
 
-chrome.storage.session.get(["joulinaState"], ({ joulinaState }) => {
-  if (joulinaState?.status) {
-    setStatus(joulinaState.message || "Koppeling actief", joulinaState.status === "completed" ? "ok" : "");
-  }
+chrome.storage.local.get(["haOrigin"], ({haOrigin}) => {
+  if (!haOrigin) return;
+  originInput.value = haOrigin;
+  setStatus("Bridge-plugin is gekoppeld met deze Home Assistant-installatie.", "ok");
+});
+chrome.storage.session.get(["joulinaState"], ({joulinaState}) => {
   if (joulinaState?.origin) originInput.value = joulinaState.origin;
+  if (joulinaState?.status === "connected") {
+    setStatus(joulinaState.message || "Bridge-plugin gekoppeld.", "ok");
+  }
 });
 
 async function registerHomeAssistant(origin) {
@@ -38,20 +43,20 @@ connect.addEventListener("click", async () => {
     if (!granted) throw new Error("Toegang tot Home Assistant is niet toegestaan");
     await registerHomeAssistant(origin);
     const pairToken = pairTokenInput.value.trim();
-    if (pairToken) {
-      const pairResponse = await fetch(`${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`, {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({token: pairToken}),
+    if (!pairToken) {
+      const pairedOrigin = (await chrome.storage.local.get("haOrigin")).haOrigin;
+      if (pairedOrigin !== origin) throw new Error("Plak de koppelcode uit de Bridge-add-on om deze Home Assistant-origin te koppelen.");
+    } else {
+      setStatus("Koppelcode controleren bij Home Assistant…");
+      const result = await chrome.runtime.sendMessage({
+        type: "pair-home-assistant",
+        origin,
+        token: pairToken,
       });
-      if (!pairResponse.ok) throw new Error("Add-on koppelcode is verlopen of ongeldig");
-      await chrome.storage.local.set({haOrigin: origin, lastUpdateCheck: 0});
+      if (!result?.ok) throw new Error(result?.error || "Koppelen via Home Assistant is mislukt.");
+      pairTokenInput.value = "";
     }
-    const pairedOrigin = (await chrome.storage.local.get("haOrigin")).haOrigin;
-    if (!pairToken && pairedOrigin !== origin) {
-      throw new Error("Koppel eerst de plugin met de code uit de Bridge-add-on");
-    }
-    setStatus("Bridge-plugin gekoppeld. Start de Google-flow vanuit Tracking.", "ok");
+    setStatus("Bridge-plugin gekoppeld. Je kunt nu terug naar Tracking.", "ok");
     connect.disabled = false;
   } catch (error) {
     setStatus(error.message || String(error), "error");

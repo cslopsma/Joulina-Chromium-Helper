@@ -22,3 +22,14 @@ def test_pairing_token_survives_component_recreation() -> None:
 def test_pairing_token_has_copy_action() -> None:
     assert 'data-copy-pairing' in BRIDGE_UI
     assert 'navigator.clipboard.writeText(input.value)' in BRIDGE_UI
+
+
+def test_extension_pairs_through_service_worker_with_fallback() -> None:
+    background = (Path(__file__).parents[1] / "background.js").read_text(encoding="utf-8")
+    popup = (Path(__file__).parents[1] / "popup.js").read_text(encoding="utf-8")
+
+    assert 'type === "pair-home-assistant"' in background
+    assert 'chrome.scripting.executeScript' in background
+    assert 'chrome.storage.local.set({haOrigin: origin' in background
+    assert 'chrome.runtime.sendMessage' in popup
+    assert 'Bridge-plugin gekoppeld. Je kunt nu terug naar Tracking.' in popup
