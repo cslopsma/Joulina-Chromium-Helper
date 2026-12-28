@@ -34,9 +34,11 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'pairing_transport_tab_created' in background
     assert 'waitForTabOrigin' in background
     assert 'pairing_transport_tab_status' in background
-    assert 'error.name' in background
+    assert 'fetchError.name' in background
     assert 'chrome.tabs.create({url: `${origin}/`, active: false})' in background
     assert 'world: "MAIN"' in background
+    assert 'new XMLHttpRequest()' in background
+    assert 'transport: "xhr"' in background
     assert 'haPairingId: result.pairing_id' in background
     assert 'message?.type === "bridge-status"' in background
     assert 'chrome.runtime.sendMessage' in popup

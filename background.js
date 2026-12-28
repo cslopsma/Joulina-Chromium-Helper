@@ -168,16 +168,40 @@ async function postPairing(origin, payload) {
           });
           const data = await response.json().catch(() => ({}));
           return {ok: response.ok, status: response.status, data, url: pairingEndpoint};
-        } catch (error) {
-          return {
-            ok: false,
-            status: "network",
-            data: {
-              error: "fetch_failed",
-              message: `${error.name}: ${error.message}`,
-            },
-            url: pairingEndpoint,
-          };
+        } catch (fetchError) {
+          const xhrResult = await new Promise((resolve) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", pairingEndpoint, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.timeout = 10000;
+            xhr.onload = () => {
+              let data = {};
+              try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+              resolve({
+                ok: xhr.status >= 200 && xhr.status < 300,
+                status: xhr.status,
+                data,
+                url: pairingEndpoint,
+                transport: "xhr",
+              });
+            };
+            xhr.onerror = () => resolve({
+              ok: false,
+              status: "network",
+              data: {error: "xhr_failed", message: `XHR onerror after fetch ${fetchError.name}: ${fetchError.message}`},
+              url: pairingEndpoint,
+              transport: "xhr",
+            });
+            xhr.ontimeout = () => resolve({
+              ok: false,
+              status: "timeout",
+              data: {error: "xhr_timeout", message: "XHR timeout after 10000ms"},
+              url: pairingEndpoint,
+              transport: "xhr",
+            });
+            xhr.send(JSON.stringify(pairingPayload));
+          });
+          return xhrResult;
         } finally {
           clearTimeout(timer);
         }
@@ -191,7 +215,7 @@ async function postPairing(origin, payload) {
         origin,
         level: "error",
         error: detail.message || detail.error || `HTTP ${result?.result?.status || "network"}`,
-        detail: result?.result?.url || endpoint,
+        detail: `${result?.result?.transport || "fetch"} ${result?.result?.url || endpoint}`,
         exceptionType: detail.message?.split(":", 1)[0] || "",
       });
       throw new Error(
