@@ -5,16 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Joulina Bridge koppelen</title>
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:48px 20px;background:#eef3f5;color:#17212b;font:14px sans-serif;display:grid;place-items:start center}main{width:min(560px,100%);padding:28px;background:#fff;border:1px solid #d7e0e5;border-radius:6px;box-shadow:0 16px 50px #17212b18}h1{margin:0 0 10px;font-size:24px}p{color:#52606d;line-height:1.55}label{display:block;margin:18px 0 7px;font-weight:700}input{width:100%;min-height:44px;padding:10px 12px;border:1px solid #aeb8c2;border-radius:4px;font:13px monospace}button{width:100%;min-height:44px;margin-top:18px;border:0;border-radius:4px;background:#087f8c;color:#fff;font-weight:700;cursor:pointer}.status{margin-top:18px;padding:12px;border-radius:4px;background:#eaf0f4;line-height:1.5}.status.error{background:#fbe9e7;color:#b42318}.status.ok{background:#e6f4ed;color:#176b4d}details{margin-top:18px;border-top:1px solid #d7e0e5;padding-top:14px}pre{max-height:260px;overflow:auto;margin:10px 0 0;white-space:pre-wrap;font:11px/1.5 monospace;color:#52606d}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:48px 20px;background:#eef3f5;color:#17212b;font:14px sans-serif;display:grid;place-items:start center}main{width:min(560px,100%);padding:28px;background:#fff;border:1px solid #d7e0e5;border-radius:6px;box-shadow:0 16px 50px #17212b18}.brand{display:flex;align-items:center;gap:14px;margin-bottom:24px}.brand-mark{width:48px;height:48px;display:grid;place-items:center;background:#087f8c;color:#fff;font-size:27px;font-weight:800;position:relative;overflow:hidden}.brand-mark:after{content:"";position:absolute;left:0;bottom:0;width:17px;height:3px;background:#ed6a5a}.brand-copy{display:grid;gap:2px}.brand-copy strong{font-size:15px}.brand-copy span{color:#52606d;font-size:12px}h1{margin:0 0 10px;font-size:24px}p{color:#52606d;line-height:1.55}label{display:block;margin:18px 0 7px;font-weight:700}input{width:100%;min-height:44px;padding:10px 12px;border:1px solid #aeb8c2;border-radius:4px;font:13px monospace}button{width:100%;min-height:44px;margin-top:18px;border:0;border-radius:4px;background:#087f8c;color:#fff;font-weight:700;cursor:pointer}button.secondary{background:#eaf0f4;color:#344452}.status{margin-top:18px;padding:12px;border-radius:4px;background:#eaf0f4;line-height:1.5}.status.error{background:#fbe9e7;color:#b42318}.status.ok{background:#e6f4ed;color:#176b4d}details{margin-top:18px;border-top:1px solid #d7e0e5;padding-top:14px}.diagnostic-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.diagnostic-head button{width:auto;min-height:34px;margin:0;padding:0 12px;background:#eaf0f4;color:#344452}pre{max-height:260px;overflow:auto;margin:10px 0 0;white-space:pre-wrap;font:11px/1.5 monospace;color:#52606d}
 </style>
 </head>
 <body><main>
+<div class="brand"><div class="brand-mark">J</div><div class="brand-copy"><strong>Joulina</strong><span>Chromium Bridge</span></div></div>
 <h1>Joulina Bridge koppelen</h1>
 <p>Geef toestemming voor deze Home Assistant-server en voltooi daarna de eenmalige koppeling. Laat dit tabblad open totdat de status groen is.</p>
 <label for="origin">Home Assistant URL</label><input id="origin" readonly>
 <label for="pair-token">Koppelcode</label><input id="pair-token" autocomplete="off" spellcheck="false">
 <button id="connect">Toestemming geven en koppelen</button>
+<button id="open-joulina" class="secondary">Open Joulina</button>
 <div id="status" class="status">Gereed om te koppelen.</div>
-<details><summary>Diagnostiek</summary><pre id="logs">Nog geen gebeurtenissen.</pre></details>
+<details open><summary><span class="diagnostic-head"><span>Diagnostiek</span><button type="button" id="copy-logs">Log kopiëren</button></span></summary><pre id="logs">Nog geen gebeurtenissen.</pre></details>
 </main><script src="connect.js"></script></body>
 </html>

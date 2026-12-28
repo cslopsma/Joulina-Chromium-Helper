@@ -1,8 +1,10 @@
 const originInput = document.querySelector("#origin");
 const tokenInput = document.querySelector("#pair-token");
 const connect = document.querySelector("#connect");
+const openJoulina = document.querySelector("#open-joulina");
 const statusElement = document.querySelector("#status");
 const logs = document.querySelector("#logs");
+const copyLogs = document.querySelector("#copy-logs");
 
 function setStatus(message, kind = "") {
   statusElement.textContent = message;
@@ -34,6 +36,30 @@ async function refreshLogs() {
   logs.textContent = format(result?.events);
 }
 
+copyLogs.addEventListener("click", async () => {
+  const text = logs.textContent || "Nog geen gebeurtenissen.";
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.append(textarea);
+      textarea.select();
+      const copied = document.execCommand("copy");
+      textarea.remove();
+      if (!copied) throw new Error("Kopiëren is geweigerd");
+    }
+    copyLogs.textContent = "Gekopieerd";
+    setTimeout(() => { copyLogs.textContent = "Log kopiëren"; }, 1800);
+  } catch (error) {
+    copyLogs.textContent = "Kopiëren mislukt";
+    copyLogs.title = error?.message || "Kopiëren is mislukt";
+  }
+});
+
 async function initialize() {
   const {haOrigin, haOriginDraft} = await chrome.storage.local.get(["haOrigin", "haOriginDraft"]);
   const {haPairTokenDraft} = await chrome.storage.session.get("haPairTokenDraft");
@@ -42,6 +68,15 @@ async function initialize() {
   await log("connect_tab_opened", {origin: originInput.value});
   await refreshLogs();
 }
+
+openJoulina.addEventListener("click", async () => {
+  try {
+    const origin = new URL(originInput.value.trim()).origin;
+    window.location.href = `${origin}/joulina-app-store?view=addons`;
+  } catch (error) {
+    setStatus(error?.message || "Vul eerst een geldige Home Assistant URL in.", "error");
+  }
+});
 
 connect.addEventListener("click", async () => {
   connect.disabled = true;

@@ -70,11 +70,18 @@ def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
     assert 'connect_tab_opening' in popup
     assert 'origin_permission_requested' not in popup
     assert 'chrome.tabs.create' in popup
+    assert 'open-joulina' in popup
+    assert '/joulina-app-store?view=addons' in popup
     assert 'chrome.permissions.request' not in popup
     connect_js = (Path(__file__).parents[1] / "connect.js").read_text(encoding="utf-8")
     assert 'chrome.permissions.request' in connect_js
     assert 'register-home-assistant' in connect_js
     assert 'pair-home-assistant' in connect_js
+    assert 'copy-logs' in connect_js
+    assert 'document.execCommand("copy")' in connect_js
+    connect_html = (Path(__file__).parents[1] / "connect.html").read_text(encoding="utf-8")
+    assert 'class="brand"' in connect_html
+    assert 'id="copy-logs"' in connect_html
     assert 'durationMs' in background
     assert 'exceptionType' in background
     assert 'checkPairingStatus()' in popup

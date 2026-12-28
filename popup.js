@@ -1,6 +1,7 @@
 const originInput = document.querySelector("#origin");
 const pairTokenInput = document.querySelector("#pair-token");
 const connect = document.querySelector("#connect");
+const openJoulina = document.querySelector("#open-joulina");
 const status = document.querySelector("#status");
 const diagnostics = document.querySelector("#diagnostics");
 const copyDiagnostics = document.querySelector("#copy-diagnostics");
@@ -63,6 +64,23 @@ chrome.storage.session.get(["haPairTokenDraft"], ({haPairTokenDraft}) => {
 originInput.addEventListener("input", () => chrome.storage.local.set({haOriginDraft: originInput.value.trim()}));
 pairTokenInput.addEventListener("input", () => chrome.storage.session.set({haPairTokenDraft: pairTokenInput.value.trim()}));
 checkPairingStatus();
+
+openJoulina.addEventListener("click", async () => {
+  const {haOrigin, haOriginDraft} = await chrome.storage.local.get(["haOrigin", "haOriginDraft"]);
+  const configured = originInput.value.trim() || haOrigin || haOriginDraft;
+  if (!configured) {
+    setStatus("Vul eerst de Home Assistant URL in.", "error");
+    originInput.focus();
+    return;
+  }
+  try {
+    const origin = new URL(configured).origin;
+    await chrome.tabs.create({url: `${origin}/joulina-app-store?view=addons`});
+    window.close();
+  } catch (error) {
+    setStatus(error?.message || "De Home Assistant URL is ongeldig.", "error");
+  }
+});
 
 connect.addEventListener("click", async () => {
   connect.disabled = true;
