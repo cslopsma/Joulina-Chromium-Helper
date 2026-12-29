@@ -286,8 +286,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           runAt: "document_start",
           persistAcrossSessions: true,
         }]);
-        await diagnostic("content_script_registered", {correlationId: message.correlationId, origin});
-        sendResponse({ok: true, origin});
+        const originTabs = await chrome.tabs.query({url: `${origin}/*`});
+        let injectedTabs = 0;
+        for (const tab of originTabs) {
+          if (!tab.id || tab.url === `chrome://extensions/`) continue;
+          try {
+            const [present] = await chrome.scripting.executeScript({
+              target: {tabId: tab.id},
+              func: () => Boolean(document.documentElement?.dataset.joulinaExtensionVersion),
+            });
+            if (!present?.result) {
+              await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ["ha-bridge.js"]});
+              injectedTabs += 1;
+            }
+          } catch (error) {
+            await diagnostic("content_script_existing_tab_failed", {
+              correlationId: message.correlationId,
+              origin,
+              level: "warn",
+              detail: `tab=${tab.id}`,
+              error: error.message,
+            });
+          }
+        }
+        await diagnostic("content_script_registered", {
+          correlationId: message.correlationId,
+          origin,
+          detail: `existingTabsInjected=${injectedTabs}`,
+        });
+        sendResponse({ok: true, origin, injectedTabs});
       } catch (error) {
         await diagnostic("content_script_registration_failed", {correlationId: message.correlationId, origin: message.origin, level: "error", error: error.message});
         sendResponse({ok: false, error: error.message});

@@ -29,6 +29,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     popup = (Path(__file__).parents[1] / "popup.js").read_text(encoding="utf-8")
 
     assert 'type === "pair-home-assistant"' in background
+    assert 'chrome.tabs.query({url: `${origin}/*`})' in background
+    assert 'files: ["ha-bridge.js"]' in background
+    assert 'joulinaExtensionVersion' in background
     assert 'chrome.scripting.executeScript' in background
     assert 'pairing_transport_existing_tab' in background
     assert 'pairing_transport_tab_created' in background

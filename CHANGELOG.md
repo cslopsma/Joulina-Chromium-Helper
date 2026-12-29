@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.20
+
+- Inject the Bridge content script immediately into already-open Home Assistant tabs after pairing.
+- Restore live Tracking status and heartbeat reporting without requiring a page reload or new tab.
+- Preserve the existing persistent origin registration for future Home Assistant pages.
+
 ## 1.2.19
 
 - Support Bridge popup and pairing pages in browser contexts without `crypto.randomUUID`.
