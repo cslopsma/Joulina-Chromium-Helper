@@ -160,11 +160,7 @@ function validateSessionRequest(request) {
   if (!request.flow?.start_url) throw new Error("Ontbrekende browserstart-URL");
   const startUrl = new URL(request.flow.start_url);
   if (startUrl.protocol !== "https:") throw new Error("Browserverzoek vereist HTTPS");
-  const returnPath = request.flow.return_path || "/joulina";
-  if (typeof returnPath !== "string" || !returnPath.startsWith("/") || returnPath.startsWith("//")) {
-    throw new Error("Ongeldig lokaal terugkeerpad");
-  }
-  return {...request, origin, flow: {...request.flow, return_path: returnPath}};
+  return {...request, origin};
 }
 
 async function startPairing(request) {
@@ -283,19 +279,7 @@ async function completePairing(tabId, vaultKeys) {
   await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
   await chrome.tabs.remove(tabId).catch(() => {});
   await setState({status: "completed", message: "Google-account verbonden", account: result.account});
-  const homeAssistantTabs = await chrome.tabs.query({url: `${state.origin}/*`});
-  const existing = homeAssistantTabs.find((tab) => Number.isInteger(tab.id));
-  const returnPath = state.flow?.return_path || "/joulina";
-  if (existing?.id) {
-    await chrome.tabs.update(existing.id, {url: `${state.origin}${returnPath}`, active: true});
-    await diagnostic("google_completion_reused_tab", {
-      origin: state.origin,
-      detail: `tab=${existing.id}`,
-    });
-  } else {
-    await chrome.tabs.create({url: `${state.origin}${returnPath}`, active: true});
-    await diagnostic("google_completion_created_tab", {origin: state.origin});
-  }
+  await chrome.tabs.create({url: `${state.origin}/joulina`, active: true});
 }
 
 async function waitForTabOrigin(tabId, origin, correlationId) {

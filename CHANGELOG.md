@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.34
+
+- Restore the previously working completion behavior by opening `/joulina` after Google flow completion.
+- Remove return-path tab mutation while preserving stale-cookie rejection and all existing diagnostics.
+
 ## 1.2.33
 
 - Honor a validated product-owned local return path after browser completion.

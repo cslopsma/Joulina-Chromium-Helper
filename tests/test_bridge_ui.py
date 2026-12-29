@@ -65,11 +65,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'google_vault_completion_started' in background
     assert 'google_vault_completion_accepted' in background
     assert 'google_vault_completion_failed' in background
-    assert 'google_completion_reused_tab' in background
-    assert 'return_path' in background
-    assert 'Ongeldig lokaal terugkeerpad' in background
-    assert 'homeAssistantTabs.find' in background
-    assert 'chrome.tabs.update(existing.id' in background
+    assert 'chrome.tabs.create({url: `${state.origin}/joulina`, active: true})' in background
+    assert 'google_completion_reused_tab' not in background
+    assert 'state.flow?.return_path' not in background
     assert 'message?.type === "vault-event"' in background
     security_main = (Path(__file__).parents[1] / 'security-main.js').read_text(encoding='utf-8')
     assert 'setInterval(patch, 50)' in security_main
