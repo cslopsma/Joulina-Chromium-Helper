@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Bound cookie read/removal operations so a stalled browser cookie API cannot prevent the login tab from opening.
+- Record safe cookie-preparation stage diagnostics and retain failed removals as stale-cookie fingerprints.
+
 ## 1.3.0
 
 - Replace the Google-specific browser extension flow with the versioned `joulina.browser-flow/v1` declarative executor.

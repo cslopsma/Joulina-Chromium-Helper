@@ -46,6 +46,20 @@ async function fingerprint(value) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function boundedBrowserOperation(operation, fallback, timeoutMs = 3000) {
+  let timer;
+  try {
+    return await Promise.race([
+      operation(),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(fallback), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function hostMatches(host, suffix) {
   const normalized = String(host || "").replace(/^\./, "").toLowerCase();
   const expected = String(suffix || "").replace(/^\./, "").toLowerCase();
@@ -115,8 +129,11 @@ function validateFlow(rawFlow, origin) {
 async function getMatchingCookies(policy) {
   const found = [];
   for (const url of policy.urls || []) {
-    const cookies = await chrome.cookies.getAll({url, name: policy.name}).catch(() => []);
-    found.push(...cookies);
+    const cookies = await boundedBrowserOperation(
+      () => chrome.cookies.getAll({url, name: policy.name}),
+      [],
+    );
+    if (Array.isArray(cookies)) found.push(...cookies);
   }
   const deduplicated = new Map();
   for (const cookie of found) {
@@ -136,11 +153,14 @@ async function prepareCookiePolicy(policy) {
       baselines.push(valueFingerprint);
       continue;
     }
-    const details = await chrome.cookies.remove({
-      url: cookieUrl(cookie),
-      name: cookie.name,
-      storeId: cookie.storeId,
-    }).catch(() => null);
+    const details = await boundedBrowserOperation(
+      () => chrome.cookies.remove({
+        url: cookieUrl(cookie),
+        name: cookie.name,
+        storeId: cookie.storeId,
+      }).catch(() => null),
+      null,
+    );
     if (details) removed += 1;
     else baselines.push(valueFingerprint);
   }
@@ -284,7 +304,12 @@ async function startPairing(request, homeAssistantTabId = null) {
   await chrome.storage.local.remove("pendingFlowPermissions");
   await setState({origin, callbackPath, token, flow, status: "preparing"});
   const prepared = await postHandoff(origin, callbackPath, {action: "prepare", token});
+  await diagnostic("browser_flow_cookie_prepare_started", {origin, detail: `flow=${flow.id}`});
   const cookieState = await prepareCookiePolicy(flow.cookie_policy);
+  await diagnostic("browser_flow_cookie_prepare_completed", {
+    origin,
+    detail: `flow=${flow.id} removed=${cookieState.removed} baselines=${cookieState.baselines.length}`,
+  });
   const tab = await chrome.tabs.create({url: flow.start_url});
   await setState({
     origin,
