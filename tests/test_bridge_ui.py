@@ -142,7 +142,7 @@ def test_paired_plugin_sync_supports_update_search_and_verified_download() -> No
     background = (root / "background.js").read_text(encoding="utf-8")
     popup = (root / "popup.js").read_text(encoding="utf-8")
     html = (root / "popup.html").read_text(encoding="utf-8")
-    adapter = (root / "custom_components/joulina_chromium_bridge/__init__.py").read_text(encoding="utf-8")
+    component = root / "custom_components/joulina_chromium_bridge"
     ha_bridge = (root / "ha-bridge.js").read_text(encoding="utf-8")
 
     assert '"/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair"' in background
@@ -158,8 +158,8 @@ def test_paired_plugin_sync_supports_update_search_and_verified_download() -> No
     assert 'verifyChecksum' in popup
     assert 'crypto.subtle.digest("SHA-256"' in popup
     assert 'link.download' in popup
-    assert 'Legacy compatibility stub' in adapter
-    assert 'PluginSyncView' in adapter
+    assert not (component / '__init__.py').exists()
+    assert not (component / 'config_flow.py').exists()
     assert 'sha256' in (root / 'custom_components/joulina_chromium_bridge/joulina_modules/bridge/main.py').read_text(encoding='utf-8')
 
 

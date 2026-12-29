@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.4
+
+- Run purely as a Joulina Core module: remove the unused Home Assistant adapter, config flow, and service definitions.
+- Give the browser plugin its own version. The plugin stays at `1.5.3` and does not need to be reloaded for this update.
+- Describe the runtime module in the add-on manifest instead of in Core.
+
 ## 1.5.3
 
 - Consume a fresh cookie directly from Chrome's explicit cookie change event after readiness and domain checks.
