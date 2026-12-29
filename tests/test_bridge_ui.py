@@ -63,6 +63,11 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'chrome.alarms.onAlarm.addListener' in background
     assert 'periodInMinutes: 0.5' in background
     assert 'browser_flow_poll' in background
+    assert 'browser_flow_url_observed' in background
+    assert 'browser_flow_cookie_observed' in background
+    assert 'safeFlowUrl(changeInfo.url)' in background
+    assert 'fingerprint(change.cookie.value)).slice(0, 12)' in background
+    assert 'cookie.value} url=' not in background
     assert 'request.version !== "1.3"' in background
     assert 'rawFlow.capture !== undefined' in background
     assert '!Array.isArray(rawFlow.steps)' in background

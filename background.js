@@ -32,6 +32,15 @@ function safeOrigin(value) {
   }
 }
 
+function safeFlowUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "invalid_url";
+  }
+}
+
 async function diagnostic(event, detail = {}) {
   const correlationId = detail.correlationId || joulinaUuid();
   const {joulinaDiagnostics = []} = await chrome.storage.local.get("joulinaDiagnostics");
@@ -833,16 +842,30 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url) {
+    getState().then((state) => {
+      if (state?.embeddedTabId !== tabId || state.status !== "waiting_step") return;
+      return diagnostic("browser_flow_url_observed", {
+        origin: state.origin,
+        detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId} url=${safeFlowUrl(changeInfo.url)}`,
+      });
+    }).catch(() => {});
+  }
   if (!["loading", "complete"].includes(changeInfo.status)) return;
   checkActiveFlow(tabId).catch((error) => failActiveFlow(tabId, error));
 });
 
 chrome.cookies.onChanged.addListener((change) => {
-  if (change.removed) return;
-  getState().then((state) => {
+  getState().then(async (state) => {
     const step = state?.flow?.steps?.[state.stepIndex];
-    if (state?.status === "waiting_step" && step?.kind === "cookie"
-        && Number.isInteger(state.embeddedTabId) && change.cookie.name === step.name) {
+    if (state?.status !== "waiting_step" || step?.kind !== "cookie" || change.cookie.name !== step.name) return;
+    const valueFingerprint = change.cookie.value ? (await fingerprint(change.cookie.value)).slice(0, 12) : "-";
+    const tab = await chrome.tabs.get(state.embeddedTabId).catch(() => null);
+    await diagnostic("browser_flow_cookie_observed", {
+      origin: state.origin,
+      detail: `flow=${state.flow.id} step=${state.stepIndex} name=${change.cookie.name} domain=${change.cookie.domain} removed=${change.removed ? 1 : 0} cause=${change.cause} fingerprint=${valueFingerprint} url=${safeFlowUrl(tab?.url)}`,
+    });
+    if (!change.removed && Number.isInteger(state.embeddedTabId)) {
       return checkActiveFlow(state.embeddedTabId);
     }
   }).catch(async (error) => {

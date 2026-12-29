@@ -4,7 +4,7 @@
   "category": "addon",
   "kind": "addon",
   "runtime": "joulina_addon",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Joulina add-on that manages browser bridge pairing and distributes the Chrome/Edge plugin.",
   "repository": "cslopsma/Joulina-Chromium-Helper",
   "plugin": {

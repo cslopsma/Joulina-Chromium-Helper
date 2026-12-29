@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2
+
+- Observe active-flow URL transitions without query/hash data and cookie changes without cookie values.
+- Preserve generic flow behavior while exposing sanitized metadata needed to calibrate provider completion criteria.
+
 ## 1.5.1
 
 - Open a dedicated extension permission tab when a flow needs new provider origins.
