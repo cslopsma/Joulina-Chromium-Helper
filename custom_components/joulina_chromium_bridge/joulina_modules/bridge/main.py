@@ -105,6 +105,7 @@ def diagnostic(event: str, payload: dict[str, Any], *, level: str = "info", erro
         "origin": str(payload.get("origin") or "")[:512],
         "extension_version": str(payload.get("extension_version") or "")[:64],
         "token_hash_prefix": str(payload.get("token_hash_prefix") or "")[:12],
+        **({"source": str(payload["source"])[:128]} if payload.get("source") else {}),
         **({"detail": _safe_plugin_text(payload["detail"])} if payload.get("detail") else {}),
         **({"error": _safe_plugin_text(error)} if error else {}),
     })
@@ -195,6 +196,7 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
                     "correlation_id": raw.get("correlationId") or raw.get("correlation_id"),
                     "origin": origin,
                     "extension_version": extension_version,
+                    "source": "joulina_chromium_bridge.plugin",
                     "detail": _safe_plugin_text(raw.get("detail")),
                 }, level=level, error=_safe_plugin_text(raw.get("error")))
                 accepted += 1
@@ -237,6 +239,7 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
                 "correlation_id": raw.get("correlationId") or raw.get("correlation_id"),
                 "origin": payload.get("origin"),
                 "extension_version": payload.get("extension_version"),
+                "source": "joulina_chromium_bridge.plugin",
                 "detail": _safe_plugin_text(raw.get("detail")),
             }, level=level, error=_safe_plugin_text(raw.get("error")))
             accepted += 1

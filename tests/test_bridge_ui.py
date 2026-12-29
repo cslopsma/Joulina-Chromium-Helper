@@ -111,10 +111,13 @@ def test_paired_plugin_sync_supports_update_search_and_verified_download() -> No
     popup = (root / "popup.js").read_text(encoding="utf-8")
     html = (root / "popup.html").read_text(encoding="utf-8")
     adapter = (root / "custom_components/joulina_chromium_bridge/__init__.py").read_text(encoding="utf-8")
+    ha_bridge = (root / "ha-bridge.js").read_text(encoding="utf-8")
 
     assert '"/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair"' in background
     assert 'action: "plugin_sync"' in background
     assert 'plugin_action: action' in background
+    assert 'events: events.slice(-50)' in background
+    assert 'setInterval(heartbeatPairing, 30000)' in ha_bridge
     assert 'const {data: _data, ...metadata} = update' in background
     assert 'update_check_completed' in background
     assert 'updateAvailable' in background

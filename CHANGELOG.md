@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.9
+
+- Mark synchronized browser plugin diagnostics with `joulina_chromium_bridge.plugin` so Core's generic log view keeps them distinct from Bridge runtime events.
+- Preserve periodic bounded sync, pairing validation, and secret redaction through the Bridge generic runtime endpoint.
+
 ## 1.3.8
 
 - Replace special cookie readiness fields with generic declarative URL-condition operators.

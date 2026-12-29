@@ -127,6 +127,7 @@ def test_plugin_diagnostics_require_pairing_and_redact_secrets() -> None:
     event = MODULE.handle("status", {})["diagnostics"][0]
 
     assert result["accepted"] == 1
+    assert event["source"] == "joulina_chromium_bridge.plugin"
     assert "[redacted]" in event["detail"]
     assert "[redacted]" in event["error"]
     with pytest.raises(ValueError, match="pairing is no longer registered"):
