@@ -44,6 +44,8 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'handoff_transport_started' in background
     assert 'handoff_transport_accepted' in background
     assert 'handoff_transport_failed' in background
+    assert 'handoff_transport_http_error' in background
+    assert 'XHR onerror after fetch' in background
     assert 'const endpoint = `${origin}${callbackPath}`' in background
     assert 'world: "MAIN"' in background
     assert 'new XMLHttpRequest()' in background

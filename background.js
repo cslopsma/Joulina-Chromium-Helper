@@ -49,22 +49,73 @@ async function postHandoff(origin, callbackPath, payload) {
       target: {tabId: target.id},
       world: "MAIN",
       func: async (url, body) => {
-        const response = await fetch(url, {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify(body),
-          cache: "no-store",
-        });
-        const data = await response.json().catch(() => ({}));
-        return {ok: response.ok, status: response.status, data};
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          const data = await response.json().catch(() => ({}));
+          return {ok: response.ok, status: response.status, data, url, transport: "fetch"};
+        } catch (fetchError) {
+          return await new Promise((resolve) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", url, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.timeout = 10000;
+            xhr.onload = () => {
+              let data = {};
+              try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+              resolve({
+                ok: xhr.status >= 200 && xhr.status < 300,
+                status: xhr.status,
+                data,
+                url,
+                transport: "xhr",
+              });
+            };
+            xhr.onerror = () => resolve({
+              ok: false,
+              status: "network",
+              data: {error: "xhr_failed", message: `XHR onerror after fetch ${fetchError.name}: ${fetchError.message}`},
+              url,
+              transport: "xhr",
+            });
+            xhr.ontimeout = () => resolve({
+              ok: false,
+              status: "timeout",
+              data: {error: "xhr_timeout", message: "XHR timeout after 10000ms"},
+              url,
+              transport: "xhr",
+            });
+            xhr.send(JSON.stringify(body));
+          });
+        } finally {
+          clearTimeout(timer);
+        }
       },
       args: [endpoint, payload],
     });
     if (!result?.result?.ok) {
       const detail = result?.result?.data || {};
+      await diagnostic("handoff_transport_http_error", {
+        correlationId,
+        origin,
+        level: "error",
+        error: detail.message || detail.error || `HTTP ${result?.result?.status || "network"}`,
+        detail: `${result?.result?.transport || "fetch"} ${result?.result?.status || "network"} ${result?.result?.url || endpoint}`,
+      });
       throw new Error(detail.message || detail.error || `Home Assistant HTTP ${result?.result?.status || "network"}`);
     }
-    await diagnostic("handoff_transport_accepted", {correlationId, origin});
+    await diagnostic("handoff_transport_accepted", {
+      correlationId,
+      origin,
+      detail: `${result.result.transport || "fetch"} ${result.result.status}`,
+    });
     return result.result.data;
   } catch (error) {
     await diagnostic("handoff_transport_failed", {

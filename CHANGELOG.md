@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.23
+
+- Add the proven XHR fallback to Google handoff POSTs when tab-context fetch is blocked.
+- Record handoff transport, status, endpoint, timeout, and network failure details for diagnosis.
+
 ## 1.2.22
 
 - Run Google handoff POST requests inside the Home Assistant tab instead of the MV3 service-worker network context.
