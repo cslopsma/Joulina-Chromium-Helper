@@ -181,22 +181,27 @@ def test_plugin_sync_returns_matching_package_and_binds_origin(tmp_path, monkeyp
 def test_bridge_approves_capability_browser_session() -> None:
     request = {
         "capability": "browser_bridge",
-        "version": "1.2",
+        "version": "1.3",
         "token": "product-session",
         "callback_path": "/api/product/auth_handoff",
         "flow": {
             "schema": "joulina.browser-flow/v1",
             "id": "custom_auth",
             "start_url": "https://auth.example.com/start",
-            "cookie_policy": {
+            "steps": [{
+                "kind": "cookie",
                 "name": "auth_session",
                 "domains": ["example.com"],
                 "urls": ["https://auth.example.com/"],
+                "ignore_existing": True,
                 "clear_existing": True,
+                "operation_timeout_ms": 3000,
                 "capture_as": "auth_cookie",
-            },
-            "continue_on_cookie": {"type": "url", "url": "https://auth.example.com/complete"},
-            "steps": [],
+            }, {
+                "kind": "navigate",
+                "url": "https://auth.example.com/complete",
+                "allowed_url_prefixes": ["https://auth.example.com/complete"],
+            }],
             "completion": {"callback_action": "complete", "return_path": "/product"},
         },
     }
@@ -206,5 +211,5 @@ def test_bridge_approves_capability_browser_session() -> None:
     )
 
     assert result["browser_request"] == request
-    assert result["expires_in"] > 0
+    assert result["expires_in"] == 30 * 60
     assert MODULE.handle("status", {})["active_sessions"] == 1

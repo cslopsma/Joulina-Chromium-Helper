@@ -52,7 +52,10 @@ async function refreshFlowPermissions() {
   }
   grantFlowPermissions.hidden = false;
   grantFlowPermissions.dataset.origins = JSON.stringify(pending.origins);
-  grantFlowPermissions.textContent = `Toegang toestaan voor ${new URL(pending.origins[0]).hostname}`;
+  grantFlowPermissions.dataset.requestId = pending.requestId || "";
+  const hosts = pending.origins.map((origin) => new URL(origin).hostname).join(", ");
+  grantFlowPermissions.textContent = `Toegang toestaan voor: ${hosts}`;
+  grantFlowPermissions.title = pending.origins.join("\n");
   return pending;
 }
 
@@ -62,7 +65,11 @@ grantFlowPermissions.addEventListener("click", async () => {
   try {
     const granted = await chrome.permissions.request({origins});
     if (!granted) throw new Error("Browsertoegang is niet toegestaan.");
-    await chrome.runtime.sendMessage({type: "clear-pending-flow-permissions"});
+    const cleared = await chrome.runtime.sendMessage({
+      type: "clear-pending-flow-permissions",
+      requestId: grantFlowPermissions.dataset.requestId,
+    });
+    if (!cleared?.ok) throw new Error("De permissionaanvraag is tussentijds gewijzigd. Controleer de hosts opnieuw.");
     setStatus("Browsertoegang toegestaan. Start de koppeling opnieuw in Joulina.", "ok");
     grantFlowPermissions.hidden = true;
   } catch (error) {

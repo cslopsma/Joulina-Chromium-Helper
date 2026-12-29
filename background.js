@@ -3,6 +3,22 @@ importScripts("uuid.js");
 const BROWSER_FLOW_ALARM = "joulina-browser-flow-check";
 const PLUGIN_SYNC_PATH = "/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair";
 const FLOW_SCHEMA = "joulina.browser-flow/v1";
+const MAX_CAPTURE_BYTES = 128 * 1024;
+let flowOperationQueue = Promise.resolve();
+
+function enqueueFlowOperation(operation) {
+  const pending = flowOperationQueue.then(operation, operation);
+  flowOperationQueue = pending.catch(() => {});
+  return pending;
+}
+
+function boundedCapturedValue(value) {
+  const serialized = String(value);
+  if (new TextEncoder().encode(serialized).byteLength > MAX_CAPTURE_BYTES) {
+    throw new Error("Captured flowwaarde overschrijdt de toegestane grootte");
+  }
+  return serialized;
+}
 
 async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
@@ -75,10 +91,20 @@ function validUrlCondition(condition) {
   });
 }
 
+function urlMatchesPrefix(url, prefix) {
+  try {
+    const candidate = new URL(url);
+    const expected = new URL(prefix);
+    return candidate.origin === expected.origin && candidate.href.startsWith(expected.href);
+  } catch {
+    return false;
+  }
+}
+
 function urlConditionMatches(url, condition) {
   if (!condition) return true;
   return condition.all_of.every((rule) => {
-    const matches = rule.values.some((value) => String(url || "").startsWith(value));
+    const matches = rule.values.some((value) => urlMatchesPrefix(url, value));
     return rule.operator === "starts_with" ? matches : !matches;
   });
 }
@@ -95,14 +121,59 @@ function normalizeFlow(rawFlow) {
   return rawFlow;
 }
 
+function validateCookieStep(cookie, usedKeys) {
+  if (!/^[A-Za-z0-9_.-]{1,128}$/.test(cookie.name || "")) throw new Error("Ongeldige cookienaam");
+  if (typeof cookie.clear_existing !== "boolean" || typeof cookie.ignore_existing !== "boolean") {
+    throw new Error("Ongeldige cookievlaggen");
+  }
+  if (!Number.isInteger(cookie.operation_timeout_ms) || cookie.operation_timeout_ms < 500 || cookie.operation_timeout_ms > 10000) {
+    throw new Error("Ongeldige cookieoperationtimeout");
+  }
+  if (cookie.ready_condition && !validUrlCondition(cookie.ready_condition)) throw new Error("Ongeldige cookie-ready-conditie");
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(cookie.capture_as || "") || ["action", "token", ...usedKeys].includes(cookie.capture_as)) {
+    throw new Error("Ongeldige of dubbele cookiecapturenaam");
+  }
+  if (!Array.isArray(cookie.domains) || !cookie.domains.length || cookie.domains.length > 8) throw new Error("Cookiestap vereist domeinen");
+  if (!cookie.domains.every((suffix) => /^[a-z0-9.-]+$/i.test(String(suffix)))) throw new Error("Ongeldig cookiedomein");
+  if (!Array.isArray(cookie.urls) || !cookie.urls.length || cookie.urls.length > 8) throw new Error("Cookiestap vereist URL's");
+  cookie.urls.forEach((value) => {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || !cookie.domains.some((suffix) => hostMatches(url.hostname, suffix))) {
+      throw new Error("Cookie-URL valt buiten toegestane domeinen");
+    }
+  });
+  usedKeys.push(cookie.capture_as);
+}
+
+function validateNavigateStep(step) {
+  const hasUrl = typeof step.url === "string";
+  const hasUrlFrom = typeof step.url_from === "string";
+  if (hasUrl === hasUrlFrom) throw new Error("Navigatiestap vereist precies een URL-bron");
+  if (hasUrl && !/^https:\/\//.test(step.url)) throw new Error("Navigatie-URL vereist HTTPS");
+  if (hasUrlFrom && !/^(prepared|captures)\.[A-Za-z0-9_]{1,64}$/.test(step.url_from)) throw new Error("Ongeldige navigatiewaardereferentie");
+  if (!Array.isArray(step.allowed_url_prefixes) || !step.allowed_url_prefixes.length || step.allowed_url_prefixes.length > 8
+      || !step.allowed_url_prefixes.every((value) => /^https:\/\//.test(String(value || "")))) {
+    throw new Error("Navigatiestap vereist HTTPS-prefixen");
+  }
+}
+
 function validateCaptureStep(capture, usedKeys) {
-  if (capture.type !== "window_method") throw new Error("Niet-ondersteunde browsercapture");
   if (!/^https:\/\//.test(capture.url_prefix || "")) throw new Error("Capture vereist een HTTPS-prefix");
-  if (capture.object_path?.length > 160 || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(capture.object_path || "")) throw new Error("Ongeldig capture-objectpad");
-  if (!/^[A-Za-z_$][\w$]*$/.test(capture.method || "")) throw new Error("Ongeldige capturemethode");
-  if (!Number.isInteger(capture.argument_index) || capture.argument_index < 0 || capture.argument_index > 8) throw new Error("Ongeldige captureargumentindex");
   if (!Number.isInteger(capture.wait_timeout_ms) || capture.wait_timeout_ms < 1000 || capture.wait_timeout_ms > 30000) throw new Error("Ongeldige capturetimeout");
-  if (capture.serialize !== undefined && capture.serialize !== "json") throw new Error("Ongeldige captureserialisatie");
+  if (capture.type === "window_method") {
+    if (capture.object_path?.length > 160 || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(capture.object_path || "")) throw new Error("Ongeldig capture-objectpad");
+    if (!/^[A-Za-z_$][\w$]*$/.test(capture.method || "")) throw new Error("Ongeldige capturemethode");
+    if (!Number.isInteger(capture.argument_index) || capture.argument_index < 0 || capture.argument_index > 8) throw new Error("Ongeldige captureargumentindex");
+    if (capture.serialize !== undefined && capture.serialize !== "json") throw new Error("Ongeldige captureserialisatie");
+  } else if (capture.type === "dom") {
+    if (typeof capture.selector !== "string" || !capture.selector || capture.selector.length > 256) throw new Error("Ongeldige captureselector");
+    if (!["value", "text", "attribute"].includes(capture.read)) throw new Error("Ongeldige DOM-capturebron");
+    if (capture.read === "attribute" && (!/^[A-Za-z_:][A-Za-z0-9_.:-]*$/.test(capture.attribute || "") || capture.attribute.length > 128)) {
+      throw new Error("Ongeldig capture-attribuut");
+    }
+  } else {
+    throw new Error("Niet-ondersteunde browsercapture");
+  }
   if (!/^[A-Za-z0-9_]{1,64}$/.test(capture.capture_as || "") || ["action", "token", ...usedKeys].includes(capture.capture_as)) {
     throw new Error("Ongeldige of dubbele capturenaam");
   }
@@ -126,8 +197,16 @@ function validateFormStep(form) {
       throw new Error("Ongeldige formulierwaardereferentie");
     }
   }
-  if (typeof form.submit_selector !== "string" || !form.submit_selector || form.submit_selector.length > 256) {
+  if (form.submit_selector !== undefined && (typeof form.submit_selector !== "string" || !form.submit_selector || form.submit_selector.length > 256)) {
     throw new Error("Ongeldige formulieractie-selector");
+  }
+}
+
+function validateClickStep(step) {
+  if (!/^https:\/\//.test(step.url_prefix || "")) throw new Error("Klikstap vereist een HTTPS-prefix");
+  if (typeof step.selector !== "string" || !step.selector || step.selector.length > 256) throw new Error("Ongeldige klikselector");
+  if (!Number.isInteger(step.wait_timeout_ms) || step.wait_timeout_ms < 1000 || step.wait_timeout_ms > 30000) {
+    throw new Error("Ongeldige kliktimeout");
   }
 }
 
@@ -136,47 +215,17 @@ function validateFlow(rawFlow, origin) {
   if (!flow.id || !/^[a-z0-9_-]{1,64}$/i.test(flow.id)) throw new Error("Ongeldig browserverloop-id");
   const startUrl = new URL(flow.start_url);
   if (startUrl.protocol !== "https:") throw new Error("Browserflow vereist HTTPS");
-  const cookie = flow.cookie_policy;
-  if (!cookie || !/^[A-Za-z0-9_.-]{1,128}$/.test(cookie.name || "")) throw new Error("Ongeldige cookiepolicy");
-  if (typeof cookie.clear_existing !== "boolean" || typeof cookie.ignore_existing !== "boolean") {
-    throw new Error("Ongeldige cookievlaggen");
-  }
-  const operationTimeoutMs = cookie.operation_timeout_ms;
-  if (!Number.isInteger(operationTimeoutMs) || operationTimeoutMs < 500 || operationTimeoutMs > 10000) {
-    throw new Error("Ongeldige cookieoperationtimeout");
-  }
-  if (cookie.ready_condition && !validUrlCondition(cookie.ready_condition)) {
-    throw new Error("Ongeldige cookie-ready-conditie");
-  }
-  const captureKey = cookie.capture_as;
-  if (!/^[A-Za-z0-9_]{1,64}$/.test(captureKey || "") || ["action", "token"].includes(captureKey)) {
-    throw new Error("Ongeldige cookiecapturenaam");
-  }
-  if (!Array.isArray(cookie.domains) || !cookie.domains.length || cookie.domains.length > 8) {
-    throw new Error("Cookiepolicy vereist domeinen");
-  }
-  if (!cookie.domains.every((suffix) => /^[a-z0-9.-]+$/i.test(String(suffix)))) throw new Error("Ongeldig cookiedomein");
-  if (!Array.isArray(cookie.urls) || !cookie.urls.length || cookie.urls.length > 8) throw new Error("Cookiepolicy vereist URL's");
-  cookie.urls.forEach((value) => {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || !cookie.domains.some((suffix) => hostMatches(url.hostname, suffix))) {
-      throw new Error("Cookiepolicy-URL valt buiten toegestane domeinen");
-    }
-  });
-  const continueSpec = flow.continue_on_cookie;
-  if (!continueSpec || !["prepare_url", "url"].includes(continueSpec.type)) throw new Error("Ongeldige cookievervolgstap");
-  if (continueSpec.type === "prepare_url" && !/^[A-Za-z0-9_]{1,64}$/.test(continueSpec.field || "")) {
-    throw new Error("Ongeldig prepareveld");
-  }
-  if (continueSpec.type === "url") {
-    const target = new URL(continueSpec.url);
-    if (target.protocol !== "https:") throw new Error("Vervolg-URL vereist HTTPS");
+  if (flow.cookie_policy !== undefined || flow.continue_on_cookie !== undefined) {
+    throw new Error("Cookiebeleid hoort als cookie-stap in steps");
   }
   if (!Array.isArray(flow.steps) || flow.steps.length > 16) throw new Error("Ongeldige browserflowstappen");
-  const usedKeys = [captureKey];
+  const usedKeys = [];
   for (const step of flow.steps) {
-    if (step?.kind === "capture") validateCaptureStep(step, usedKeys);
+    if (step?.kind === "cookie") validateCookieStep(step, usedKeys);
+    else if (step?.kind === "navigate") validateNavigateStep(step);
+    else if (step?.kind === "capture") validateCaptureStep(step, usedKeys);
     else if (step?.kind === "form") validateFormStep(step);
+    else if (step?.kind === "click") validateClickStep(step);
     else throw new Error("Ongeldig browserflowstaptype");
   }
   if (!/^[A-Za-z0-9_]{1,64}$/.test(flow.completion?.callback_action || "complete")) throw new Error("Ongeldige completionactie");
@@ -323,8 +372,8 @@ async function postHandoff(origin, callbackPath, payload) {
 }
 
 function validateSessionRequest(request) {
-  if (!request || request.capability !== "browser_bridge" || request.version !== "1.2") {
-    throw new Error("Ongeldig browserverzoek; versie 1.2 vereist");
+  if (!request || request.capability !== "browser_bridge" || request.version !== "1.3") {
+    throw new Error("Ongeldig browserverzoek; versie 1.3 vereist");
   }
   const origin = new URL(request.origin).origin;
   if (!["http:", "https:"].includes(new URL(origin).protocol)) throw new Error("Ongeldige Home Assistant-origin");
@@ -334,14 +383,27 @@ function validateSessionRequest(request) {
 }
 
 function flowPermissionOrigins(flow) {
-  const values = [flow.start_url, ...(flow.cookie_policy.urls || [])];
-  for (const rule of flow.cookie_policy.ready_condition?.all_of || []) values.push(...rule.values);
-  if (flow.continue_on_cookie?.type === "url") values.push(flow.continue_on_cookie.url);
-  for (const step of flow.steps || []) if (step.url_prefix) values.push(step.url_prefix);
+  const values = [flow.start_url];
+  for (const step of flow.steps || []) {
+    if (step.url_prefix) values.push(step.url_prefix);
+    if (step.url) values.push(step.url);
+    if (step.allowed_url_prefixes) values.push(...step.allowed_url_prefixes);
+    if (step.urls) values.push(...step.urls);
+    for (const rule of step.ready_condition?.all_of || []) values.push(...rule.values);
+  }
   return [...new Set(values.map((value) => `${new URL(value).origin}/*`))];
 }
 
-async function startPairing(request, homeAssistantTabId = null) {
+function startPairing(request, homeAssistantTabId = null) {
+  return enqueueFlowOperation(() => startPairingNow(request, homeAssistantTabId));
+}
+
+async function startPairingNow(request, homeAssistantTabId = null) {
+  const activeState = await getState();
+  if (["preparing", "waiting_step", "completing"].includes(activeState?.status)) {
+    throw new Error("Er is al een actieve browserflow");
+  }
+  const startNonce = joulinaUuid();
   const sessionRequest = validateSessionRequest(request);
   const {origin, callback_path: callbackPath, token, flow} = sessionRequest;
   const requiredOrigins = flowPermissionOrigins(flow);
@@ -351,6 +413,7 @@ async function startPairing(request, homeAssistantTabId = null) {
   }
   if (missingOrigins.length) {
     await chrome.storage.local.set({pendingFlowPermissions: {
+      requestId: joulinaUuid(),
       flowId: flow.id,
       origins: missingOrigins,
       requestedAt: Date.now(),
@@ -364,88 +427,98 @@ async function startPairing(request, homeAssistantTabId = null) {
     };
   }
   await chrome.storage.local.remove("pendingFlowPermissions");
-  await setState({origin, callbackPath, token, flow, status: "preparing"});
-  const prepared = await postHandoff(origin, callbackPath, {action: "prepare", token});
-  await diagnostic("browser_flow_cookie_prepare_started", {origin, detail: `flow=${flow.id}`});
-  const cookieState = await prepareCookiePolicy(flow.cookie_policy);
-  await diagnostic("browser_flow_cookie_prepare_completed", {
-    origin,
-    detail: `flow=${flow.id} removed=${cookieState.removed} baselines=${cookieState.baselines.length}`,
-  });
-  const tab = await chrome.tabs.create({url: flow.start_url});
-  await setState({
-    origin,
-    callbackPath,
-    token,
-    flow,
-    prepared,
-    captures: {},
-    status: "waiting_cookie",
-    message: flow.login_message || "Rond de browserverbinding af",
-    embeddedTabId: tab.id,
-    homeAssistantTabId,
-    cookieBaselines: cookieState.baselines,
-    captureNonce: joulinaUuid(),
-  });
-  await chrome.alarms.clear(BROWSER_FLOW_ALARM);
-  await chrome.alarms.create(BROWSER_FLOW_ALARM, {periodInMinutes: 0.5});
-  await diagnostic("browser_flow_started", {
-    origin,
-    detail: `flow=${flow.id} tab=${tab.id} removedCookies=${cookieState.removed}`,
-  });
-  return {ok: true};
+  await setState({origin, callbackPath, token, flow, status: "preparing", captureNonce: startNonce});
+  let createdTabId = null;
+  try {
+    const prepared = await postHandoff(origin, callbackPath, {action: "prepare", token});
+    const cookieStates = {};
+    let removedCookies = 0;
+    for (const [index, step] of flow.steps.entries()) {
+      if (step.kind !== "cookie") continue;
+      cookieStates[index] = await prepareCookiePolicy(step);
+      removedCookies += cookieStates[index].removed;
+    }
+    const tab = await chrome.tabs.create({url: flow.start_url});
+    createdTabId = tab.id;
+    await setState({
+      origin,
+      callbackPath,
+      token,
+      flow,
+      prepared,
+      captures: {},
+      status: "waiting_step",
+      stepIndex: 0,
+      message: flow.login_message || "Rond de browserverbinding af",
+      embeddedTabId: tab.id,
+      homeAssistantTabId,
+      cookieStates,
+      captureNonce: startNonce,
+    });
+    await chrome.alarms.clear(BROWSER_FLOW_ALARM);
+    await chrome.alarms.create(BROWSER_FLOW_ALARM, {periodInMinutes: 0.5});
+    await diagnostic("browser_flow_started", {
+      origin,
+      detail: `flow=${flow.id} tab=${tab.id} steps=${flow.steps.length} removedCookies=${removedCookies}`,
+    });
+    return {ok: true};
+  } catch (error) {
+    const state = await getState();
+    if (state?.captureNonce === startNonce && ["preparing", "waiting_step"].includes(state.status)) {
+      await chrome.alarms.clear(BROWSER_FLOW_ALARM);
+      if (createdTabId !== null) await chrome.tabs.remove(createdTabId).catch(() => {});
+      await setState({status: "error", message: error.message, captureNonce: startNonce});
+    }
+    throw error;
+  }
 }
 
-async function advanceAfterCookie(state) {
-  const next = state.flow.continue_on_cookie;
-  let url = next.type === "url" ? next.url : state.prepared?.[next.field];
-  if (!url || typeof url !== "string") throw new Error("Flow-vervolg-URL ontbreekt");
-  url = new URL(url).href;
-  const allowedOrigins = flowPermissionOrigins(state.flow).map((pattern) => new URL(pattern).origin);
-  if (!allowedOrigins.includes(new URL(url).origin)) throw new Error("Vervolg-URL valt buiten de gedeclareerde flow-hosts");
-  const stepState = state.flow.steps.length
-    ? {...state, status: "waiting_step", stepIndex: 0}
-    : state;
-  await setState(stepState);
-  await chrome.tabs.update(state.embeddedTabId, {url});
-  if (!state.flow.steps.length) await completeFlowWithDiagnostics(state.embeddedTabId);
+function stepUrlMatches(url, step) {
+  return !step.url_prefix || urlMatchesPrefix(url, step.url_prefix);
 }
 
-async function checkCookie(tabId) {
-  const state = await getState();
-  if (!state || state.status !== "waiting_cookie" || state.embeddedTabId !== tabId) return;
+function resolveFlowValue(state, reference, label) {
+  const [scope, key] = String(reference || "").split(".");
+  const value = scope === "prepared" ? state.prepared?.[key] : state.captures?.[key];
+  if (value === undefined || value === null) throw new Error(`${label} ontbreekt: ${reference}`);
+  return value;
+}
+
+async function runCookieStep(tabId, state, step) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  const currentUrl = String(tab?.url || "");
-  if (!urlConditionMatches(currentUrl, state.flow.cookie_policy.ready_condition)) return;
-  const cookies = await getMatchingCookies(state.flow.cookie_policy);
-  const baselines = new Set(state.cookieBaselines || []);
+  if (!urlConditionMatches(String(tab?.url || ""), step.ready_condition)) return false;
+  const cookies = await getMatchingCookies(step);
+  const baselines = new Set(state.cookieStates?.[state.stepIndex]?.baselines || []);
   let cookie = null;
   for (const candidate of cookies) {
     const valueFingerprint = await fingerprint(candidate.value);
-    if (!state.flow.cookie_policy.ignore_existing || !baselines.has(valueFingerprint)) {
+    if (!step.ignore_existing || !baselines.has(valueFingerprint)) {
       cookie = candidate;
       break;
     }
   }
-  if (!cookie?.value) {
-    if (cookies.length && !state.staleCookieNotified) {
-      await setState({...state, staleCookieNotified: true});
-      await diagnostic("browser_flow_cookie_ignored", {
-        origin: state.origin,
-        detail: `flow=${state.flow.id} tab=${tabId} candidates=${cookies.length}`,
-      });
-    }
-    return;
-  }
-  const captureKey = state.flow.cookie_policy.capture_as || "auth_cookie";
-  await setState({...state, captures: {...state.captures, [captureKey]: cookie.value}});
-  await diagnostic("browser_flow_cookie_captured", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
-  const updated = await getState();
-  await advanceAfterCookie(updated);
+  if (!cookie?.value) return false;
+  await diagnostic("browser_flow_cookie_captured", {
+    origin: state.origin,
+    detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`,
+  });
+  await advanceFlowStep(tabId, state, {[step.capture_as]: boundedCapturedValue(cookie.value)});
+  return true;
 }
 
-function stepUrlMatches(url, step) {
-  return String(url || "").startsWith(step.url_prefix);
+async function runNavigateStep(tabId, state, step) {
+  const rawUrl = step.url || resolveFlowValue(state, step.url_from, "Navigatie-URL");
+  const url = new URL(String(rawUrl)).href;
+  if (!step.allowed_url_prefixes.some((prefix) => urlMatchesPrefix(url, prefix))) {
+    throw new Error("Navigatie-URL valt buiten gedeclareerde prefixes");
+  }
+  await chrome.tabs.update(tabId, {url});
+  await diagnostic("browser_flow_navigation_started", {
+    origin: state.origin,
+    detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`,
+  });
+  await advanceFlowStep(tabId, state);
+  return true;
 }
 
 async function advanceFlowStep(tabId, state, captured = {}) {
@@ -465,18 +538,43 @@ async function advanceFlowStep(tabId, state, captured = {}) {
 }
 
 function formValues(state, step) {
-  return step.fields.map((field) => {
-    let value = field.value;
-    if (field.value_from) {
-      const [scope, key] = field.value_from.split(".");
-      value = scope === "prepared" ? state.prepared?.[key] : state.captures?.[key];
-    }
-    if (value === undefined || value === null) throw new Error(`Formulierwaarde ontbreekt: ${field.value_from}`);
-    return {selector: field.selector, value: String(value)};
+  return step.fields.map((field) => ({
+    selector: field.selector,
+    value: String(field.value_from ? resolveFlowValue(state, field.value_from, "Formulierwaarde") : field.value),
+  }));
+}
+
+async function runDomCaptureStep(tabId, state, capture) {
+  await diagnostic("browser_flow_dom_capture_started", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
+  const captureRun = await chrome.scripting.executeScript({
+    target: {tabId},
+    world: "MAIN",
+    func: async (spec) => {
+      const deadline = Date.now() + spec.wait_timeout_ms;
+      while (Date.now() < deadline) {
+        const element = document.querySelector(spec.selector);
+        if (element) {
+          if (spec.read === "value") return element.value === undefined ? null : String(element.value);
+          if (spec.read === "text") return String(element.textContent ?? "");
+          return element.getAttribute(spec.attribute);
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      }
+      return null;
+    },
+    args: [capture],
+  }).catch(async (error) => {
+    await diagnostic("browser_flow_dom_capture_failed", {origin: state.origin, level: "warn", error: error.message});
+    return [];
   });
+  const value = captureRun?.[0]?.result;
+  if (value === undefined || value === null) return false;
+  await advanceFlowStep(tabId, state, {[capture.capture_as]: boundedCapturedValue(value)});
+  return true;
 }
 
 async function runCaptureStep(tabId, state, capture) {
+  if (capture.type === "dom") return runDomCaptureStep(tabId, state, capture);
   await diagnostic("browser_flow_capture_injected", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
   const captureRun = await chrome.scripting.executeScript({
     target: {tabId},
@@ -531,7 +629,7 @@ async function runCaptureStep(tabId, state, capture) {
   let serialized = value;
   if (capture.serialize === "json" && typeof serialized !== "string") serialized = JSON.stringify(serialized);
   await diagnostic("browser_flow_capture_received", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
-  await advanceFlowStep(tabId, state, {[capture.capture_as]: serialized});
+  await advanceFlowStep(tabId, state, {[capture.capture_as]: boundedCapturedValue(serialized)});
   return true;
 }
 
@@ -547,10 +645,11 @@ async function runFormStep(tabId, state, form) {
       while (Date.now() < deadline) {
         controls.length = 0;
         for (const field of values) controls.push(document.querySelector(field.selector));
-        if (controls.every(Boolean) && document.querySelector(spec.submit_selector)) break;
+        if (controls.every(Boolean) && (!spec.submit_selector || document.querySelector(spec.submit_selector))) break;
         await new Promise((resolve) => window.setTimeout(resolve, 50));
       }
-      if (!controls.length || controls.some((control) => !control) || !document.querySelector(spec.submit_selector)) return false;
+      if (!controls.length || controls.some((control) => !control)
+          || (spec.submit_selector && !document.querySelector(spec.submit_selector))) return false;
       values.forEach((field, index) => {
         const control = controls[index];
         const prototype = control instanceof HTMLTextAreaElement
@@ -564,7 +663,7 @@ async function runFormStep(tabId, state, form) {
         control.dispatchEvent(new Event("input", {bubbles: true}));
         control.dispatchEvent(new Event("change", {bubbles: true}));
       });
-      document.querySelector(spec.submit_selector).click();
+      if (spec.submit_selector) document.querySelector(spec.submit_selector).click();
       return true;
     },
     args: [form, fields],
@@ -574,6 +673,33 @@ async function runFormStep(tabId, state, form) {
   });
   if (!formRun?.[0]?.result) return false;
   await diagnostic("browser_flow_form_completed", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
+  await advanceFlowStep(tabId, state);
+  return true;
+}
+
+async function runClickStep(tabId, state, step) {
+  await diagnostic("browser_flow_click_started", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
+  const clickRun = await chrome.scripting.executeScript({
+    target: {tabId},
+    world: "MAIN",
+    func: async (spec) => {
+      const deadline = Date.now() + spec.wait_timeout_ms;
+      while (Date.now() < deadline) {
+        const control = document.querySelector(spec.selector);
+        if (control) {
+          control.click();
+          return true;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      }
+      return false;
+    },
+    args: [step],
+  }).catch(async (error) => {
+    await diagnostic("browser_flow_click_failed", {origin: state.origin, level: "warn", error: error.message});
+    return [];
+  });
+  if (!clickRun?.[0]?.result) return false;
   await advanceFlowStep(tabId, state);
   return true;
 }
@@ -591,9 +717,12 @@ async function runFlowStep(tabId, state) {
   const runningStep = `${state.captureNonce}:${state.stepIndex}`;
   if (state.runningStep === runningStep) return;
   await setState({...state, runningStep});
-  const succeeded = step.kind === "capture"
-    ? await runCaptureStep(tabId, state, step)
-    : await runFormStep(tabId, state, step);
+  let succeeded = false;
+  if (step.kind === "cookie") succeeded = await runCookieStep(tabId, state, step);
+  else if (step.kind === "navigate") succeeded = await runNavigateStep(tabId, state, step);
+  else if (step.kind === "capture") succeeded = await runCaptureStep(tabId, state, step);
+  else if (step.kind === "form") succeeded = await runFormStep(tabId, state, step);
+  else if (step.kind === "click") succeeded = await runClickStep(tabId, state, step);
   if (!succeeded) {
     const latest = await getState();
     if (latest?.runningStep === runningStep && latest.stepIndex === state.stepIndex) {
@@ -614,7 +743,7 @@ async function completeFlowWithDiagnostics(tabId) {
 
 async function completeFlow(tabId) {
   const state = await getState();
-  if (!state || state.embeddedTabId !== tabId || !["waiting_cookie", "waiting_step"].includes(state.status)) return;
+  if (!state || state.embeddedTabId !== tabId || state.status !== "waiting_step") return;
   await setState({...state, status: "completing"});
   await diagnostic("browser_flow_completion_started", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
   const completion = state.flow.completion || {};
@@ -658,44 +787,60 @@ async function installFlowObserver(tabId, state) {
   });
 }
 
-async function checkActiveFlow(tabId) {
+function checkActiveFlow(tabId) {
+  return enqueueFlowOperation(() => checkActiveFlowNow(tabId));
+}
+
+async function checkActiveFlowNow(tabId) {
   const state = await getState();
   if (!state || state.embeddedTabId !== tabId) return;
-  if (state.status === "waiting_cookie") await checkCookie(tabId);
-  else if (state.status === "waiting_step") await runFlowStep(tabId, state);
+  if (state.status === "waiting_step") await runFlowStep(tabId, state);
   await installFlowObserver(tabId, state);
+}
+
+function failActiveFlow(tabId, error, event = "browser_flow_failed") {
+  return enqueueFlowOperation(async () => {
+    const state = await getState();
+    if (!state || state.embeddedTabId !== tabId || !["waiting_step", "completing"].includes(state.status)) return;
+    await chrome.alarms.clear(BROWSER_FLOW_ALARM);
+    const message = error.message || String(error);
+    await setState({...state, status: "error", message, runningStep: null});
+    await diagnostic(event, {origin: state.origin, level: "error", error: message});
+  });
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== BROWSER_FLOW_ALARM) return;
-  getState().then(async (state) => {
-    if (!state || !["waiting_cookie", "waiting_step"].includes(state.status) || !Number.isInteger(state.embeddedTabId)) {
+  enqueueFlowOperation(async () => {
+    const state = await getState();
+    if (!state || state.status !== "waiting_step" || !Number.isInteger(state.embeddedTabId)) {
       await chrome.alarms.clear(BROWSER_FLOW_ALARM);
       return;
     }
     await diagnostic("browser_flow_poll", {detail: `flow=${state.flow.id} tab=${state.embeddedTabId}`});
-    await checkActiveFlow(state.embeddedTabId);
+    await checkActiveFlowNow(state.embeddedTabId);
   }).catch(async (error) => {
-    await diagnostic("browser_flow_poll_failed", {level: "error", error: error.message});
+    const state = await getState();
+    if (state?.embeddedTabId) await failActiveFlow(state.embeddedTabId, error, "browser_flow_poll_failed");
   });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (!["loading", "complete"].includes(changeInfo.status)) return;
-  checkActiveFlow(tabId).catch(async (error) => {
-    await setState({status: "error", message: error.message});
-  });
+  checkActiveFlow(tabId).catch((error) => failActiveFlow(tabId, error));
 });
 
 chrome.cookies.onChanged.addListener((change) => {
   if (change.removed) return;
   getState().then((state) => {
-    if (state?.status === "waiting_cookie" && Number.isInteger(state.embeddedTabId)
-        && change.cookie.name === state.flow.cookie_policy.name) {
-      return checkCookie(state.embeddedTabId);
+    const step = state?.flow?.steps?.[state.stepIndex];
+    if (state?.status === "waiting_step" && step?.kind === "cookie"
+        && Number.isInteger(state.embeddedTabId) && change.cookie.name === step.name) {
+      return checkActiveFlow(state.embeddedTabId);
     }
   }).catch(async (error) => {
-    await setState({status: "error", message: error.message});
+    const state = await getState();
+    if (state?.embeddedTabId) await failActiveFlow(state.embeddedTabId, error);
   });
 });
 
@@ -911,12 +1056,16 @@ async function checkForUpdate(_sender, action = "check") {
   }
 }
 
-chrome.tabs.onRemoved.addListener(async (tabId) => {
-  const state = await getState();
-  if (state?.embeddedTabId === tabId && state.status !== "completed") {
+chrome.tabs.onRemoved.addListener((tabId) => {
+  enqueueFlowOperation(async () => {
+    const state = await getState();
+    if (state?.embeddedTabId !== tabId || state.status === "completed") return;
     await chrome.alarms.clear(BROWSER_FLOW_ALARM);
-    await chrome.storage.session.remove("joulinaState");
-  }
+    const latest = await getState();
+    if (latest?.embeddedTabId === tabId && latest.captureNonce === state.captureNonce) {
+      await chrome.storage.session.remove("joulinaState");
+    }
+  }).catch(() => {});
 });
 
 chrome.runtime.onInstalled.addListener(() => diagnostic("extension_installed_or_updated"));
@@ -1009,13 +1158,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           haPairingId: result.pairing_id,
           lastUpdateCheck: 0,
         });
-        await chrome.storage.session.set({
-          joulinaState: {
-            origin,
-            status: "connected",
-            message: "Bridge-plugin gekoppeld en gereed voor Tracking.",
-          },
-        });
         sendResponse({ok: true, origin});
       } catch (error) {
         await diagnostic("pairing_failed", {origin: message.origin, level: "error", error: error.message});
@@ -1041,7 +1183,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "clear-pending-flow-permissions") {
-    chrome.storage.local.remove("pendingFlowPermissions").then(() => sendResponse({ok: true}));
+    chrome.storage.local.get("pendingFlowPermissions", async ({pendingFlowPermissions = null}) => {
+      if (!pendingFlowPermissions || pendingFlowPermissions.requestId !== message.requestId) {
+        sendResponse({ok: false, error: "pending_request_changed"});
+        return;
+      }
+      await chrome.storage.local.remove("pendingFlowPermissions");
+      sendResponse({ok: true});
+    });
     return true;
   }
   if (message?.type === "bridge-status") {
@@ -1094,9 +1243,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "browser-flow-observed" && sender.tab?.id) {
-    checkActiveFlow(sender.tab.id).catch(async (error) => {
-      await diagnostic("browser_flow_observer_failed", {level: "warn", error: error.message});
-    });
+    checkActiveFlow(sender.tab.id).catch((error) => failActiveFlow(sender.tab.id, error, "browser_flow_observer_failed"));
     return;
   }
   if (message?.type === "start") {

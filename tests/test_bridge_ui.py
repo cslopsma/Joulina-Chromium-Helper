@@ -54,7 +54,7 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'validateFlow' in background
     assert 'prepareCookiePolicy' in background
     assert 'policy.clear_existing' in background
-    assert 'policy.ignore_existing' in background
+    assert 'step.ignore_existing' in background
     assert 'getMatchingCookies' in background
     assert 'chrome.cookies.remove' in background
     assert 'browser_flow_cookie_captured' in background
@@ -63,17 +63,28 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'chrome.alarms.onAlarm.addListener' in background
     assert 'periodInMinutes: 0.5' in background
     assert 'browser_flow_poll' in background
-    assert 'request.version !== "1.2"' in background
+    assert 'request.version !== "1.3"' in background
     assert 'rawFlow.capture !== undefined' in background
     assert '!Array.isArray(rawFlow.steps)' in background
     assert '["1.0", "1.1"' not in background
     assert 'rawFlow.capture\n      ?' not in background
+    assert 'runCookieStep' in background
+    assert 'runNavigateStep' in background
     assert 'runCaptureStep' in background
+    assert 'runDomCaptureStep' in background
     assert 'runFormStep' in background
+    assert 'runClickStep' in background
+    assert 'capture.type === "dom"' in background
     assert 'flow.steps.length' in background
+    assert 'flow.cookie_policy !== undefined' in background
+    assert 'flow.continue_on_cookie !== undefined' in background
     assert 'step?.kind === "capture"' in background
-    assert ': await runFormStep(tabId, state, step)' in background
+    assert 'else if (step.kind === "form") succeeded = await runFormStep(tabId, state, step)' in background
     assert 'state.runningStep === runningStep' in background
+    assert 'enqueueFlowOperation' in background
+    assert 'Er is al een actieve browserflow' in background
+    assert 'state?.captureNonce === startNonce' in background
+    assert 'MAX_CAPTURE_BYTES' in background
     assert 'eval(' not in background
     assert 'new Function' not in background
     assert 'world: "MAIN"' in background
@@ -150,9 +161,9 @@ def test_extension_uses_runtime_capture_instead_of_static_product_scripts() -> N
     addon_manifest = (root / "custom_components/joulina_chromium_bridge/manifest.json").read_text(encoding="utf-8")
 
     assert '"id": "bridge"' in addon_manifest
-    assert '"version": "1.0.3"' in addon_manifest
+    assert '"version": "1.0.4"' in addon_manifest
     assert '"capability": "browser_bridge"' in addon_manifest
-    assert '"version": "1.2.0"' in addon_manifest
+    assert '"version": "1.3.0"' in addon_manifest
 
     assert '"content_scripts"' not in manifest
     assert 'security-main.js' not in manifest
@@ -185,6 +196,8 @@ def test_extension_cookie_access_is_permission_bounded() -> None:
 
     assert '"cookies"' in manifest
     assert '"optional_host_permissions"' in manifest
+    assert '"host_permissions"' not in manifest
+    assert 'google.com' not in manifest.lower()
     assert 'hostMatches(cookie.domain, suffix)' in background
     assert 'cookie.domains.some((suffix) => hostMatches(url.hostname, suffix))' in background
 
@@ -219,6 +232,9 @@ def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
     assert 'pending-flow-permissions' in popup
     assert 'grant-flow-permissions' in html
     assert 'chrome.permissions.request({origins})' in popup
+    assert 'pending.origins.map' in popup
+    assert 'dataset.requestId' in popup
+    assert 'pending_request_changed' in background
     permission_handler = popup[
         popup.index('grantFlowPermissions.addEventListener'):popup.index('async function checkPairingStatus')
     ]
@@ -228,6 +244,7 @@ def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
     assert 'register-home-assistant' in connect_js
     assert 'pair-home-assistant' in connect_js
     assert 'copy-logs' in connect_js
+    assert 'status: "connected"' not in background
     assert 'document.execCommand("copy")' in connect_js
     connect_html = (Path(__file__).parents[1] / "connect.html").read_text(encoding="utf-8")
     assert 'class="brand"' in connect_html

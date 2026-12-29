@@ -17,12 +17,16 @@ The bridge advertises `browser_bridge` in `joulina-app.json` and exposes `joulin
 
 The browser plugin is a generic executor for `joulina.browser-flow/v1`; it is not owned by any one authentication product. A consumer describes the complete bounded flow in its one-time `browser_request`:
 
+- required request version `1.3`;
 - `start_url` and the user-facing login message;
-- `cookie_policy` with an exact cookie name, allowed domain suffixes/URLs, `ignore_existing`, optional `clear_existing`, and the callback field name;
-- `continue_on_cookie` as a trusted prepare-response field or a fixed HTTPS URL;
-- required request version `1.2`;
-- required `steps`, limited to bounded `capture` and `form` operations;
+- an ordered `steps` list containing only bounded `cookie`, `navigate`, `form`, `click`, and `capture` operations;
+- `cookie` steps with an exact cookie name, allowed domains/URLs, readiness rules, cleanup policy, and callback field name;
+- `navigate` steps from a fixed HTTPS URL or a `prepared.*`/`captures.*` reference constrained by declared exact-origin path prefixes;
+- `click` steps with one bounded selector;
+- `capture` steps that read a named window method or a DOM value, text node, or attribute;
 - `completion.callback_action` and a same-origin `return_path`.
+
+A flow may contain no cookie at all, or multiple cookie steps. Every step is processed by the same state machine, and every provider starts with explicit optional host permissions requested by the plugin.
 
 A request may import multiple capture steps:
 
@@ -35,7 +39,7 @@ A request may import multiple capture steps:
 }
 ```
 
-A form step imports selectors and literal or previously captured values, then activates one submit control. It does not accept executable page code:
+A form step imports selectors and literal or previously captured values. A submit selector is optional, so a later `click` step can be used for providers with separate consent or confirmation UI. It does not accept executable page code:
 
 ```json
 {
@@ -50,7 +54,7 @@ A form step imports selectors and literal or previously captured values, then ac
 }
 ```
 
-The plugin validates schema, host scopes, selectors, timeouts, and field references. It removes only cookies explicitly matched by the active flow, injects no app-supplied JavaScript, and reports only redacted `browser_flow_*` diagnostics. A product-specific URL, cookie, method, form sequence, callback mapping, or return route can therefore change without changing the plugin. A request for a not-yet-authorized host is stored as a bounded pending request and requires the user to approve it once in the extension popup. New primitives beyond `capture` and `form`, broader browser permissions, or non-declarative execution still require a Bridge release.
+The plugin validates schema, exact origins, declared path prefixes, selectors, timeouts, and field references. It removes only cookies explicitly matched by an active cookie step, injects no app-supplied JavaScript, and reports only redacted `browser_flow_*` diagnostics. A provider, URL, cookie, navigation sequence, capture method, form sequence, callback mapping, or return route can therefore change through the app request without changing Bridge. A not-yet-authorized host requires explicit approval in the extension popup. Only a new browser primitive, changed permission model, state-machine bug, security fix, or change beyond bounded declarative data requires a Bridge release.
 
 ## Production install and updates
 
@@ -67,6 +71,6 @@ A website cannot install or silently replace an unpacked extension. Store public
 
 ## Permissions and data
 
-The extension has permanent access to `accounts.google.com` and persistent access only to the exact Home Assistant origin approved by the user. That Home Assistant permission is used for the one-time handoff and the version/update bridge. It does not request clipboard, downloads, browsing history, passwords, analytics, or access to unrelated sites.
+The extension has no permanent provider-host permissions. It requests optional access only for the exact origins declared by an active flow, plus persistent access to the approved Home Assistant origin for one-time handoffs and update synchronization. It does not request clipboard, downloads, browsing history, passwords, analytics, or access to unrelated sites.
 
-The Home Assistant origin stores no Google password. OAuth and vault callback data are kept only for the active pairing in session storage. The published extension uses readable JavaScript and contains no binaries or obfuscation. Store signing and clean source reduce risk, but no distribution can guarantee virus or reputation flags will never occur.
+The Home Assistant origin never stores provider passwords. Captured callback data is kept only for the active browser session. The published extension uses readable JavaScript and contains no binaries or obfuscation. Store signing and clean source reduce risk, but no distribution can guarantee virus or reputation flags will never occur.

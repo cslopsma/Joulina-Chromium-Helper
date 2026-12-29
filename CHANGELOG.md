@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- Generalize browser flow request `1.3` into one step pipeline for `cookie`, `navigate`, `form`, `click`, and `capture` operations.
+- Add bounded DOM-value/text/attribute capture alongside window-method capture.
+- Support cookie-less and multi-cookie flows without provider-specific Bridge logic.
+- Remove permanent Google host permissions; all provider origins use explicit optional permissions.
+- Constrain dynamic navigation to declared exact-origin HTTPS prefixes.
+
 ## 1.4.1
 
 - Make request `1.2` and explicit `steps` the only supported browser-flow line.
