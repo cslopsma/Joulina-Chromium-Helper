@@ -40,6 +40,17 @@ async function getState() {
   return (await chrome.storage.session.get("joulinaState")).joulinaState || null;
 }
 
+async function oauthCookieFingerprints() {
+  const cookies = await chrome.cookies.getAll({name: "oauth_token"}).catch(() => []);
+  const fingerprints = [];
+  for (const cookie of cookies) {
+    if (!cookie?.value || !String(cookie.domain || "").endsWith("google.com")) continue;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cookie.value));
+    fingerprints.push([...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""));
+  }
+  return [...new Set(fingerprints)];
+}
+
 async function postHandoff(origin, callbackPath, payload) {
   const endpoint = `${origin}${callbackPath}`;
   const existing = (await chrome.tabs.query({url: `${origin}/*`})).find((tab) => tab.id);
@@ -157,6 +168,7 @@ async function startPairing(request) {
   const {origin, callback_path: callbackPath, token, flow} = sessionRequest;
   await setState({origin, callbackPath, token, flow, status: "preparing", message: "Koppelcode valideren…"});
   const prepared = await postHandoff(origin, callbackPath, {action: "prepare", token});
+  const oauthCookieBaselines = await oauthCookieFingerprints();
   const tab = await chrome.tabs.create({url: flow.start_url});
   await setState({
     origin,
@@ -167,6 +179,7 @@ async function startPairing(request) {
     message: flow.login_message || "Rond de browserverbinding af",
     embeddedTabId: tab.id,
     unlockUrl: prepared.unlock_url,
+    oauthCookieBaselines,
   });
   await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
   await chrome.alarms.create(GOOGLE_OAUTH_ALARM, {periodInMinutes: 0.5});
@@ -190,10 +203,29 @@ async function checkOAuth(tabId) {
     if (cookie) candidates.push(cookie);
   }
   const matches = await chrome.cookies.getAll({name: "oauth_token"}).catch(() => []);
-  const cookie = [...candidates, ...matches].find(
+  const cookies = [...candidates, ...matches].filter(
     (item) => item?.value && String(item.domain || "").endsWith("google.com")
   );
-  if (!cookie?.value) return;
+  const baselines = new Set(state.oauthCookieBaselines || []);
+  let cookie = null;
+  for (const candidate of cookies) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(candidate.value));
+    const fingerprint = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (!baselines.has(fingerprint)) {
+      cookie = candidate;
+      break;
+    }
+  }
+  if (!cookie?.value) {
+    if (cookies.length && !state.staleOauthCookieNotified) {
+      await setState({...state, staleOauthCookieNotified: true});
+      await diagnostic("google_oauth_cookie_ignored_stale", {
+        origin: state.origin,
+        detail: `tab=${tabId} candidates=${cookies.length}`,
+      });
+    }
+    return;
+  }
   await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
   await diagnostic("google_oauth_cookie_detected", {origin: state.origin, detail: `tab=${tabId}`});
   await setState({...state, status: "unlock", oauthToken: cookie.value, message: "Google-keyherstel openen…"});

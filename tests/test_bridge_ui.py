@@ -51,9 +51,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'new XMLHttpRequest()' in background
     assert 'transport: "xhr"' in background
     assert 'chrome.cookies.getAll({name: "oauth_token"})' in background
-    assert 'oauthCookieFingerprints' not in background
-    assert 'oauthCookieBaselines' not in background
-    assert 'google_oauth_cookie_ignored_stale' not in background
+    assert 'oauthCookieFingerprints' in background
+    assert 'oauthCookieBaselines' in background
+    assert 'google_oauth_cookie_ignored_stale' in background
     assert 'chrome.tabs.onUpdated.addListener' in background
     assert 'chrome.cookies.onChanged.addListener' in background
     assert 'chrome.alarms.onAlarm.addListener' in background

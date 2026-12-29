@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.36
+
+- Ignore OAuth cookies that already existed before EmbeddedSetup starts, preventing stale cookies from redirecting to Google unlock before login.
+- Preserve the original EmbeddedSetup URL, vault hook, completion page, update synchronization, and diagnostics behavior.
+
 ## 1.2.35
 
 - Restore the last proven working Google flow by accepting the first matching Google OAuth cookie without stale-cookie fingerprint filtering.
