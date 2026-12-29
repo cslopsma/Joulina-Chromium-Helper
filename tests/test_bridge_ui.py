@@ -63,6 +63,20 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'Diagnostieklog' in (Path(__file__).parents[1] / 'popup.html').read_text(encoding='utf-8')
 
 
+def test_uuid_generation_supports_contexts_without_random_uuid() -> None:
+    root = Path(__file__).parents[1]
+    uuid_js = (root / "uuid.js").read_text(encoding="utf-8")
+
+    assert 'typeof globalThis.crypto?.randomUUID === "function"' in uuid_js
+    assert "getRandomValues" in uuid_js
+    assert "crypto.randomUUID()" not in (root / "connect.js").read_text(encoding="utf-8")
+    assert "crypto.randomUUID()" not in (root / "popup.js").read_text(encoding="utf-8")
+    assert "crypto.randomUUID()" not in (root / "background.js").read_text(encoding="utf-8")
+    assert '<script src="uuid.js"></script>' in (root / "connect.html").read_text(encoding="utf-8")
+    assert '<script src="uuid.js"></script>' in (root / "popup.html").read_text(encoding="utf-8")
+    assert 'importScripts("uuid.js")' in (root / "background.js").read_text(encoding="utf-8")
+
+
 def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
     background = (Path(__file__).parents[1] / "background.js").read_text(encoding="utf-8")
     popup = (Path(__file__).parents[1] / "popup.js").read_text(encoding="utf-8")

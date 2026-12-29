@@ -1,3 +1,5 @@
+importScripts("uuid.js");
+
 async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
 }
@@ -11,7 +13,7 @@ function safeOrigin(value) {
 }
 
 async function diagnostic(event, detail = {}) {
-  const correlationId = detail.correlationId || crypto.randomUUID();
+  const correlationId = detail.correlationId || joulinaUuid();
   const {joulinaDiagnostics = []} = await chrome.storage.local.get("joulinaDiagnostics");
   const safe = {
     timestamp: Date.now(),
@@ -134,7 +136,7 @@ async function waitForTabOrigin(tabId, origin, correlationId) {
 
 async function postPairing(origin, payload) {
   const endpoint = `${origin}/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair`;
-  const correlationId = payload.correlation_id || crypto.randomUUID();
+  const correlationId = payload.correlation_id || joulinaUuid();
   if (payload.token) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(payload.token).trim()));
     const tokenHashPrefix = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 12);
@@ -315,7 +317,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const origin = new URL(String(message.origin || "")).origin;
         const token = String(message.token || "").trim();
         if (!token) throw new Error("Plak eerst de koppelcode uit de Bridge-add-on.");
-        const correlationId = message.correlationId || crypto.randomUUID();
+        const correlationId = message.correlationId || joulinaUuid();
         await diagnostic("pairing_started", {correlationId, origin});
         const result = await postPairing(origin, {
           token,

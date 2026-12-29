@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.19
+
+- Support Bridge popup and pairing pages in browser contexts without `crypto.randomUUID`.
+- Package one compatible UUID helper across the extension worker, popup, and connect page.
+
 ## 1.2.18
 
 - Preserve a valid browser pairing when the Home Assistant Bridge runtime is temporarily unavailable.

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "custom_components" / "joulina_chromium_bridge"
 PLUGIN_SOURCES = (
     "manifest.json",
+    "uuid.js",
     "background.js",
     "connect.html",
     "connect.js",

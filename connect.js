@@ -12,7 +12,7 @@ function setStatus(message, kind = "") {
 }
 
 function correlationId() {
-  return new URLSearchParams(location.search).get("correlation") || crypto.randomUUID();
+  return new URLSearchParams(location.search).get("correlation") || joulinaUuid();
 }
 
 async function log(event, data = {}) {

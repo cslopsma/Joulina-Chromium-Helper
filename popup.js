@@ -83,7 +83,7 @@ openConnect.addEventListener("click", async () => {
 
 connect.addEventListener("click", async () => {
   connect.disabled = true;
-  const correlationId = crypto.randomUUID();
+  const correlationId = joulinaUuid();
   await chrome.runtime.sendMessage({type: "popup-diagnostic", event: "pairing_button_clicked", correlationId}).catch(() => {});
   setStatus("Home Assistant-toegang aanvragen…");
   try {
