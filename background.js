@@ -111,7 +111,7 @@ async function postHandoff(origin, callbackPath, payload) {
       });
       throw new Error(detail.message || detail.error || `Home Assistant HTTP ${result?.result?.status || "network"}`);
     }
-    await diagnostic("handoff_transport_accepted", {
+      await diagnostic("handoff_transport_accepted", {
       correlationId,
       origin,
       detail: `${result.result.transport || "fetch"} ${result.result.status}`,
@@ -165,17 +165,24 @@ async function startPairing(request) {
     embeddedTabId: tab.id,
     unlockUrl: prepared.unlock_url,
   });
+  await diagnostic("google_login_tab_opened", {
+    origin,
+    detail: `tab=${tab.id} url=${flow.start_url}`,
+  });
   return {ok: true};
 }
 
 async function checkOAuth(tabId) {
   const state = await getState();
   if (!state || state.status !== "login" || state.embeddedTabId !== tabId) return;
-  const cookie = await chrome.cookies.get({
+  const direct = await chrome.cookies.get({
     url: "https://accounts.google.com/",
     name: "oauth_token",
   });
+  const matches = direct ? [direct] : await chrome.cookies.getAll({name: "oauth_token"});
+  const cookie = matches.find((item) => item.value && String(item.domain).endsWith("google.com"));
   if (!cookie?.value) return;
+  await diagnostic("google_oauth_cookie_detected", {origin: state.origin, detail: `tab=${tabId}`});
   await setState({...state, status: "unlock", oauthToken: cookie.value, message: "Google-keyherstel openen…"});
   await chrome.tabs.update(tabId, {url: state.unlockUrl});
 }
@@ -352,6 +359,8 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 chrome.runtime.onInstalled.addListener(() => diagnostic("extension_installed_or_updated"));
 chrome.runtime.onStartup.addListener(() => diagnostic("extension_started"));
 
+let lastAccountsPage = "";
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "register-home-assistant") {
     (async () => {
@@ -518,6 +527,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "accounts-page" && sender.tab?.id) {
+    const pageStatus = `${message.url || ""}|${message.readyState || "unknown"}`;
+    if (pageStatus !== lastAccountsPage) {
+      lastAccountsPage = pageStatus;
+      diagnostic("google_login_page_observed", {
+        detail: `tab=${sender.tab.id} readyState=${message.readyState || "unknown"} url=${message.url || ""}`,
+      });
+    }
     checkOAuth(sender.tab.id).catch(async (error) => {
       await setState({status: "error", message: error.message});
     });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.24
+
+- Detect the Google OAuth cookie across matching Google cookie domains so EmbeddedSetup can continue reliably.
+- Record Google tab creation, loaded URL state, and successful OAuth-cookie detection in plugin diagnostics.
+
 ## 1.2.23
 
 - Add the proven XHR fallback to Google handoff POSTs when tab-context fetch is blocked.

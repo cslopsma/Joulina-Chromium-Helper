@@ -50,6 +50,10 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'world: "MAIN"' in background
     assert 'new XMLHttpRequest()' in background
     assert 'transport: "xhr"' in background
+    assert 'chrome.cookies.getAll({name: "oauth_token"})' in background
+    assert 'google_oauth_cookie_detected' in background
+    assert 'google_login_tab_opened' in background
+    assert 'google_login_page_observed' in background
     assert 'haPairingId: result.pairing_id' in background
     assert 'message?.type === "bridge-status"' in background
     assert 'chrome.runtime.sendMessage' in popup
