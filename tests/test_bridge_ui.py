@@ -93,6 +93,28 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'Diagnostieklog' in (Path(__file__).parents[1] / 'popup.html').read_text(encoding='utf-8')
 
 
+def test_paired_plugin_sync_supports_update_search_and_verified_download() -> None:
+    root = Path(__file__).parents[1]
+    background = (root / "background.js").read_text(encoding="utf-8")
+    popup = (root / "popup.js").read_text(encoding="utf-8")
+    html = (root / "popup.html").read_text(encoding="utf-8")
+    adapter = (root / "custom_components/joulina_chromium_bridge/__init__.py").read_text(encoding="utf-8")
+
+    assert '"/api/joulina_chromium_bridge/plugin_sync"' in background
+    assert 'const {data: _data, ...metadata} = update' in background
+    assert 'update_check_completed' in background
+    assert 'updateAvailable' in background
+    assert 'id="check-update"' in html
+    assert 'id="download-update"' in html
+    assert 'verifyChecksum' in popup
+    assert 'crypto.subtle.digest("SHA-256"' in popup
+    assert 'link.download' in popup
+    assert 'PluginSyncView' in adapter
+    assert 'plugin_diagnostics' in adapter
+    assert 'result["data"]' in adapter
+    assert 'sha256' in adapter
+
+
 def test_extension_google_cookie_scope_is_explicit() -> None:
     manifest = (Path(__file__).parents[1] / "manifest.json").read_text(encoding="utf-8")
 

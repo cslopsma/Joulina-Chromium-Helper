@@ -6,6 +6,8 @@ const status = document.querySelector("#status");
 const diagnostics = document.querySelector("#diagnostics");
 const copyDiagnostics = document.querySelector("#copy-diagnostics");
 const clearDiagnostics = document.querySelector("#clear-diagnostics");
+const checkUpdate = document.querySelector("#check-update");
+const downloadUpdate = document.querySelector("#download-update");
 
 function formatDiagnostics(events) {
   if (!events?.length) return "Nog geen gebeurtenissen.";
@@ -39,6 +41,8 @@ function setStatus(message, kind = "") {
 }
 
 async function checkPairingStatus() {
+  checkUpdate.disabled = true;
+  downloadUpdate.disabled = true;
   setStatus("Verbinding met Bridge-add-on controleren…");
   const timeout = new Promise((resolve) => setTimeout(() => resolve({ok: false, error: "Statuscontrole duurde te lang. Controleer de Home Assistant URL."}), 7000));
   const result = await Promise.race([
@@ -47,7 +51,12 @@ async function checkPairingStatus() {
   ]).catch((error) => ({ok: false, error: error?.message || "Statuscontrole mislukt."}));
   if (result?.origin) originInput.value = result.origin;
   if (result?.paired && result?.online !== false) {
-    setStatus(`Gekoppeld · add-on online · plugin v${result.version || chrome.runtime.getManifest().version}`, "ok");
+    const version = result.version || chrome.runtime.getManifest().version;
+    checkUpdate.disabled = false;
+    downloadUpdate.disabled = !result.updateAvailable;
+    setStatus(result.updateAvailable
+      ? `Gekoppeld · plugin v${version} · update v${result.availableVersion} beschikbaar`
+      : `Gekoppeld · add-on online · plugin v${version} · actueel`, "ok");
   } else if (result?.paired && result?.degraded) {
     setStatus(`Gekoppeld · tijdelijk offline; opnieuw proberen vindt automatisch plaats.`, "");
   } else {
@@ -66,6 +75,53 @@ chrome.storage.session.get(["haPairTokenDraft"], ({haPairTokenDraft}) => {
 originInput.addEventListener("input", () => chrome.storage.local.set({haOriginDraft: originInput.value.trim()}));
 pairTokenInput.addEventListener("input", () => chrome.storage.session.set({haPairTokenDraft: pairTokenInput.value.trim()}));
 checkPairingStatus();
+
+async function verifyChecksum(bytes, expected) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const actual = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  if (actual !== expected) throw new Error("De pluginupdate heeft geen geldige checksum.");
+}
+
+checkUpdate.addEventListener("click", async () => {
+  checkUpdate.disabled = true;
+  setStatus("Update zoeken via de gekoppelde Bridge…");
+  const result = await chrome.runtime.sendMessage({type: "check-update", action: "check-force"})
+    .catch((error) => ({ok: false, error: error.message}));
+  if (!result?.ok) {
+    setStatus(result?.error || "Updatecontrole mislukt.", "error");
+    checkUpdate.disabled = false;
+    return;
+  }
+  downloadUpdate.disabled = !result.updateAvailable;
+  setStatus(result.updateAvailable
+    ? `Update ${result.availableVersion} beschikbaar.`
+    : `Plugin ${result.version} is actueel.`, "ok");
+  checkUpdate.disabled = false;
+});
+
+downloadUpdate.addEventListener("click", async () => {
+  downloadUpdate.disabled = true;
+  setStatus("Geverifieerde update downloaden…");
+  const result = await chrome.runtime.sendMessage({type: "check-update", action: "download"})
+    .catch((error) => ({ok: false, error: error.message}));
+  try {
+    if (!result?.ok || !result.data) throw new Error(result?.error || "Bridge gaf geen updatebestand terug.");
+    const binary = atob(result.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    await verifyChecksum(bytes, result.sha256);
+    const url = URL.createObjectURL(new Blob([bytes], {type: "application/zip"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = result.filename || "JoulinaChromiumPlugin.zip";
+    link.click();
+    URL.revokeObjectURL(url);
+    setStatus("Update gedownload. Pak over de huidige extensiemap uit en klik Herladen in Edge.", "ok");
+  } catch (error) {
+    setStatus(error.message, "error");
+    downloadUpdate.disabled = false;
+  }
+});
 
 openConnect.addEventListener("click", async () => {
   const configured = originInput.value.trim();

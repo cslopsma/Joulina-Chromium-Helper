@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.28
+
+- Notify paired plugins when a newer Bridge-managed plugin package is available and let them check on demand.
+- Download updates through the paired Home Assistant origin and verify the ZIP with SHA-256 before saving.
+- Sync bounded, redacted browser diagnostics into Bridge Logs while binding every update request to its paired origin.
+
 ## 1.2.27
 
 - Add a Manifest V3 alarm fallback that checks for the Google OAuth cookie every 30 seconds while login is active.

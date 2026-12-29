@@ -1,6 +1,7 @@
 importScripts("uuid.js");
 
 const GOOGLE_OAUTH_ALARM = "joulina-google-oauth-check";
+const PLUGIN_SYNC_PATH = "/api/joulina_chromium_bridge/plugin_sync";
 
 async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
@@ -377,23 +378,87 @@ async function postPairing(origin, payload) {
   }
 }
 
-async function checkForUpdate(sender, requestUpdate) {
+async function syncPlugin(origin, action = "check") {
+  const {haPairingId, joulinaDiagnostics = [], lastSyncedDiagnosticTimestamp = 0} = await chrome.storage.local.get([
+    "haPairingId",
+    "joulinaDiagnostics",
+    "lastSyncedDiagnosticTimestamp",
+  ]);
+  if (!haPairingId) throw new Error("Plugin is niet gekoppeld");
+  const existing = (await chrome.tabs.query({url: `${origin}/*`})).find((tab) => tab.id);
+  const target = existing || await chrome.tabs.create({url: `${origin}/`, active: false});
+  const events = joulinaDiagnostics.filter((event) => Number(event.timestamp || 0) > lastSyncedDiagnosticTimestamp);
+  try {
+    await waitForTabOrigin(target.id, origin, joulinaUuid());
+    const [result] = await chrome.scripting.executeScript({
+      target: {tabId: target.id},
+      world: "MAIN",
+      func: async (url, body) => {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(body),
+          cache: "no-store",
+        });
+        const data = await response.json().catch(() => ({}));
+        return {ok: response.ok, status: response.status, data};
+      },
+      args: [`${origin}${PLUGIN_SYNC_PATH}`, {
+        action,
+        pairing_id: haPairingId,
+        origin,
+        extension_version: chrome.runtime.getManifest().version,
+        events: events.slice(-50),
+      }],
+    });
+    if (!result?.result?.ok) {
+      throw new Error(result?.result?.data?.error || `Bridge-updatecontrole HTTP ${result?.result?.status || "netwerk"}`);
+    }
+    const latestTimestamp = events.reduce((latest, event) => Math.max(latest, Number(event.timestamp || 0)), lastSyncedDiagnosticTimestamp);
+    await chrome.storage.local.set({lastSyncedDiagnosticTimestamp: latestTimestamp});
+    return result.result.data;
+  } finally {
+    if (!existing && target?.id) await chrome.tabs.remove(target.id).catch(() => {});
+  }
+}
+
+async function checkForUpdate(_sender, action = "check") {
   const {haOrigin, lastUpdateCheck = 0} = await chrome.storage.local.get(["haOrigin", "lastUpdateCheck"]);
-  const senderOrigin = sender.url ? new URL(sender.url).origin : "";
-  if (!haOrigin || senderOrigin !== haOrigin) {
-    return {ok: false, version: chrome.runtime.getManifest().version, error: "Onbekende Home Assistant-origin"};
+  if (!haOrigin) return {ok: false, version: chrome.runtime.getManifest().version, error: "Plugin is niet gekoppeld"};
+  if (action === "check" && Date.now() - lastUpdateCheck < 60 * 1000) {
+    const cached = (await chrome.storage.local.get("pluginUpdate")).pluginUpdate;
+    return cached || {ok: true, version: chrome.runtime.getManifest().version, updateStatus: "current"};
   }
-  if (!requestUpdate || Date.now() - lastUpdateCheck < 60 * 60 * 1000) {
-    return {ok: true, version: chrome.runtime.getManifest().version, updateStatus: "current"};
+  const started = Date.now();
+  try {
+    const status = await syncPlugin(haOrigin, action);
+    const update = {
+      ok: true,
+      version: chrome.runtime.getManifest().version,
+      availableVersion: status.latest_version,
+      updateStatus: status.update_available ? "update_available" : "current",
+      updateAvailable: Boolean(status.update_available),
+      filename: status.filename,
+      sha256: status.sha256,
+      data: status.data,
+    };
+    const {data: _data, ...metadata} = update;
+    await chrome.storage.local.set({lastUpdateCheck: Date.now(), pluginUpdate: metadata});
+    await diagnostic("update_check_completed", {
+      origin: haOrigin,
+      durationMs: Date.now() - started,
+      detail: `${update.version} -> ${update.availableVersion || update.version}`,
+    });
+    return update;
+  } catch (error) {
+    await diagnostic("update_check_failed", {
+      origin: haOrigin,
+      level: "error",
+      durationMs: Date.now() - started,
+      error: error.message,
+    });
+    throw error;
   }
-  await chrome.storage.local.set({lastUpdateCheck: Date.now()});
-  const status = await chrome.runtime.requestUpdateCheck();
-  return {
-    ok: true,
-    version: chrome.runtime.getManifest().version,
-    updateStatus: status.status,
-    availableVersion: status.version || null,
-  };
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
@@ -536,7 +601,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           origin: haOrigin,
           extension_version: chrome.runtime.getManifest().version,
         });
-        sendResponse({ok: true, paired: true, online: true, origin: haOrigin, version: chrome.runtime.getManifest().version});
+        const update = await checkForUpdate(null, "check").catch((error) => ({
+          ok: false,
+          error: error.message,
+        }));
+        sendResponse({
+          ok: true,
+          paired: true,
+          online: true,
+          origin: haOrigin,
+          version: chrome.runtime.getManifest().version,
+          updateAvailable: Boolean(update.updateAvailable),
+          availableVersion: update.availableVersion || null,
+          updateError: update.ok ? null : update.error,
+        });
       } catch (error) {
         const explicitInvalid = /pairing is no longer registered|verlopen|expired_or_invalid_pairing|not registered/i.test(error.message || "");
         if (explicitInvalid) await chrome.storage.local.remove("haPairingId");
@@ -564,7 +642,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "check-update") {
-    checkForUpdate(sender, Boolean(message.requestUpdate))
+    checkForUpdate(sender, message.action || (message.requestUpdate ? "check-force" : "check"))
       .then(sendResponse)
       .catch((error) => sendResponse({
         ok: false,

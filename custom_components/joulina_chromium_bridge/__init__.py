@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
+import zipfile
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +43,81 @@ async def call_bridge_module(hass, operation: str, payload: dict[str, Any] | Non
     return result
 
 
+def _plugin_release() -> dict[str, str]:
+    """Read the bundled plugin version and checksum without exposing secrets."""
+    plugin_path = Path(__file__).parent / "plugin" / "JoulinaChromiumPlugin.zip"
+    payload = plugin_path.read_bytes()
+    with zipfile.ZipFile(BytesIO(payload)) as archive:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8-sig"))
+    return {
+        "filename": plugin_path.name,
+        "version": str(manifest.get("version") or "0.0.0"),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
+class PluginSyncView(HomeAssistantView):
+    """Exchange safe diagnostics and update metadata with a paired browser plugin."""
+
+    url = "/api/joulina_chromium_bridge/plugin_sync"
+    name = "api:joulina_chromium_bridge:plugin_sync"
+    requires_auth = False
+    cors_allowed = True
+
+    def __init__(self, hass) -> None:
+        self.hass = hass
+
+    async def post(self, request: web.Request) -> web.Response:
+        try:
+            payload = await request.json()
+            pairing_id = str(payload.get("pairing_id") or "")
+            origin = str(payload.get("origin") or "")
+            extension_version = str(payload.get("extension_version") or "")
+            if not pairing_id or not origin:
+                raise ValueError("pairing details are required")
+            await call_bridge_module(
+                self.hass,
+                "heartbeat_pairing",
+                {
+                    "pairing_id": pairing_id,
+                    "origin": origin,
+                    "extension_version": extension_version,
+                },
+            )
+            events = payload.get("events")
+            if isinstance(events, list):
+                await call_bridge_module(
+                    self.hass,
+                    "plugin_diagnostics",
+                    {
+                        "pairing_id": pairing_id,
+                        "origin": origin,
+                        "extension_version": extension_version,
+                        "events": events[-50:],
+                    },
+                )
+            release = await self.hass.async_add_executor_job(_plugin_release)
+            result = {
+                "ok": True,
+                "version": extension_version,
+                "latest_version": release["version"],
+                "update_available": extension_version != release["version"],
+                "filename": release["filename"],
+                "sha256": release["sha256"],
+            }
+            if payload.get("action") == "download" and result["update_available"]:
+                plugin_path = Path(__file__).parent / "plugin" / release["filename"]
+                data = await self.hass.async_add_executor_job(plugin_path.read_bytes)
+                result["data"] = base64.b64encode(data).decode("ascii")
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
+        except (OSError, ValueError, KeyError, HomeAssistantError, zipfile.BadZipFile):
+            return web.json_response(
+                {"ok": False, "error": "plugin_sync_failed"},
+                status=403,
+                headers={"Cache-Control": "no-store"},
+            )
+
+
 class PluginPairView(HomeAssistantView):
     """Consume one Bridge add-on pairing token from the separately installed plugin."""
 
@@ -71,6 +150,7 @@ class PluginPairView(HomeAssistantView):
 async def async_setup(hass, config: dict[str, Any]) -> bool:
     """Register the Bridge management panel and pairing service."""
     hass.http.register_view(PluginPairView(hass))
+    hass.http.register_view(PluginSyncView(hass))
 
     async def create_pairing(call) -> dict[str, Any]:
         return await call_bridge_module(hass, "create_pairing")

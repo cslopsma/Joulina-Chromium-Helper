@@ -15,7 +15,7 @@ PAIRING_TTL_SECONDS = 600
 SESSION_TTL_SECONDS = 600
 PAIRED_CLIENT_TTL_SECONDS = 30 * 24 * 60 * 60
 PAIRED_CLIENT_ONLINE_SECONDS = 90
-MAX_DIAGNOSTICS = 100
+MAX_DIAGNOSTICS = 200
 RUNTIME_DIR = Path(os.environ.get("JOULINA_RUNTIME_DIR") or ".")
 STATE_PATH = RUNTIME_DIR / "bridge-state.json"
 pairings: dict[str, float] = {}
@@ -77,16 +77,33 @@ def restore_state() -> None:
 restore_state()
 
 
+def _safe_plugin_text(value: Any) -> str:
+    import re
+
+    text = str(value or "")[:500]
+    text = re.sub(
+        r"(?i)(token|cookie|password|secret|authorization|vault[_ -]?keys?)\s*[=:]\s*[^\s,;]+",
+        r"\1=[redacted]",
+        text,
+    )
+    return re.sub(
+        r"(?<![A-Za-z0-9_-])[A-Za-z0-9_=-]{32,}(?![A-Za-z0-9_-])",
+        "[redacted]",
+        text,
+    )
+
+
 def diagnostic(event: str, payload: dict[str, Any], *, level: str = "info", error: str = "") -> None:
     diagnostics.append({
         "timestamp": int(time.time()),
-        "event": event,
+        "event": _safe_plugin_text(event),
         "level": level,
-        "correlation_id": str(payload.get("correlation_id") or ""),
+        "correlation_id": str(payload.get("correlation_id") or "")[:128],
         "origin": str(payload.get("origin") or "")[:512],
         "extension_version": str(payload.get("extension_version") or "")[:64],
         "token_hash_prefix": str(payload.get("token_hash_prefix") or "")[:12],
-        **({"error": error[:500]} if error else {}),
+        **({"detail": _safe_plugin_text(payload["detail"])} if payload.get("detail") else {}),
+        **({"error": _safe_plugin_text(error)} if error else {}),
     })
     del diagnostics[:-MAX_DIAGNOSTICS]
     persist_state()
@@ -136,11 +153,41 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
             paired_clients.pop(pairing_id, None)
             diagnostic("heartbeat_rejected", payload, level="error", error="pairing_not_registered")
             raise ValueError("pairing is no longer registered")
-        client["origin"] = str(payload.get("origin") or client.get("origin") or "")
+        request_origin = str(payload.get("origin") or "")
+        if client.get("origin") and request_origin != client.get("origin"):
+            diagnostic("heartbeat_rejected", payload, level="error", error="origin_mismatch")
+            raise ValueError("pairing origin does not match")
+        client["origin"] = request_origin or str(client.get("origin") or "")
         client["extension_version"] = str(payload.get("extension_version") or client.get("extension_version") or "")
         client["last_seen"] = now
         diagnostic("heartbeat_accepted", payload)
         return {"paired": True, "online": True}
+    if operation == "plugin_diagnostics":
+        pairing_id = str(payload.get("pairing_id") or "")
+        client = paired_clients.get(pairing_id)
+        if not isinstance(client, dict):
+            raise ValueError("pairing is no longer registered")
+        raw_events = payload.get("events")
+        if not isinstance(raw_events, list):
+            raise ValueError("plugin diagnostics must be a list")
+        accepted = 0
+        for raw in raw_events[-50:]:
+            if not isinstance(raw, dict):
+                continue
+            event = str(raw.get("event") or "plugin_event")[:100]
+            if not event.startswith(("google_", "handoff_", "bridge_", "pairing_", "content_", "status_", "update_", "popup_", "extension_")):
+                continue
+            level = str(raw.get("level") or "info")
+            if level not in {"info", "warn", "error"}:
+                level = "info"
+            diagnostic(event, {
+                "correlation_id": raw.get("correlationId") or raw.get("correlation_id"),
+                "origin": payload.get("origin"),
+                "extension_version": payload.get("extension_version"),
+                "detail": _safe_plugin_text(raw.get("detail")),
+            }, level=level, error=_safe_plugin_text(raw.get("error")))
+            accepted += 1
+        return {"accepted": accepted}
     if operation == "start_browser_session":
         request = payload.get("request")
         if not isinstance(request, dict):

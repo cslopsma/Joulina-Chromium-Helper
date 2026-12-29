@@ -6,6 +6,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 MODULE_PATH = (
     Path(__file__).parents[1]
     / "custom_components"
@@ -103,6 +105,32 @@ def test_pending_pairing_survives_runtime_restart(tmp_path, monkeypatch) -> None
     result = MODULE.handle("consume_pairing", {"token": pairing["token"], "origin": "http://ha"})
 
     assert result["paired"] is True
+
+
+def test_plugin_diagnostics_require_pairing_and_redact_secrets() -> None:
+    pairing = MODULE.handle("consume_pairing", {
+        "token": MODULE.handle("create_pairing", {})["token"],
+        "origin": "http://ha",
+    })
+
+    result = MODULE.handle("plugin_diagnostics", {
+        "pairing_id": pairing["pairing_id"],
+        "origin": "http://ha",
+        "extension_version": "1.2.27",
+        "events": [{
+            "event": "google_oauth_alarm_check",
+            "correlationId": "test-event",
+            "detail": "token=abcdefghijklmnopqrstuvwxyz123456",
+            "error": "cookie=abcdefghijklmnopqrstuvwxyz123456",
+        }],
+    })
+    event = MODULE.handle("status", {})["diagnostics"][0]
+
+    assert result["accepted"] == 1
+    assert "[redacted]" in event["detail"]
+    assert "[redacted]" in event["error"]
+    with pytest.raises(ValueError, match="pairing is no longer registered"):
+        MODULE.handle("plugin_diagnostics", {"pairing_id": "invalid", "events": []})
 
 
 def test_bridge_approves_capability_browser_session() -> None:

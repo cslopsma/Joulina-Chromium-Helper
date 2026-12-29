@@ -1,7 +1,7 @@
 {
   "domain": "joulina_chromium_bridge",
   "name": "Joulina Chromium Bridge",
-  "version": "1.2.27",
+  "version": "1.2.28",
   "codeowners": ["@cslopsma"],
   "config_flow": true,
   "documentation": "https://github.com/cslopsma/Joulina-Chromium-Helper",
