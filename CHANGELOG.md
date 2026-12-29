@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.7
+
+- Support consumer-owned URL exclusion prefixes for cookie readiness.
+- Allow short-lived auth redirects to complete without advancing on interactive login and consent pages.
+
 ## 1.3.6
 
 - Execute a consumer-declared cookie ready URL prefix before advancing a generic browser flow.

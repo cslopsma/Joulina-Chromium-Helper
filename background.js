@@ -93,6 +93,11 @@ function validateFlow(rawFlow, origin) {
   if (cookie.ready_url_prefix !== undefined && !/^https:\/\//.test(cookie.ready_url_prefix || "")) {
     throw new Error("Ongeldige cookie-ready-prefix");
   }
+  if (cookie.ready_url_exclude_prefixes !== undefined && (!Array.isArray(cookie.ready_url_exclude_prefixes)
+      || cookie.ready_url_exclude_prefixes.length > 8
+      || cookie.ready_url_exclude_prefixes.some((prefix) => !/^https:\/\//.test(prefix || "")))) {
+    throw new Error("Ongeldige cookie-ready-uitzonderingen");
+  }
   const captureKey = cookie.capture_as;
   if (!/^[A-Za-z0-9_]{1,64}$/.test(captureKey || "") || ["action", "token"].includes(captureKey)) {
     throw new Error("Ongeldige cookiecapturenaam");
@@ -285,6 +290,7 @@ function validateSessionRequest(request) {
 function flowPermissionOrigins(flow) {
   const values = [flow.start_url, ...(flow.cookie_policy.urls || [])];
   if (flow.cookie_policy.ready_url_prefix) values.push(flow.cookie_policy.ready_url_prefix);
+  if (flow.cookie_policy.ready_url_exclude_prefixes) values.push(...flow.cookie_policy.ready_url_exclude_prefixes);
   if (flow.continue_on_cookie?.type === "url") values.push(flow.continue_on_cookie.url);
   if (flow.capture?.url_prefix) values.push(flow.capture.url_prefix);
   return [...new Set(values.map((value) => `${new URL(value).origin}/*`))];
@@ -363,11 +369,12 @@ async function advanceAfterCookie(state) {
 async function checkCookie(tabId) {
   const state = await getState();
   if (!state || state.status !== "waiting_cookie" || state.embeddedTabId !== tabId) return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const currentUrl = String(tab?.url || "");
   const readyUrlPrefix = state.flow.cookie_policy.ready_url_prefix;
-  if (readyUrlPrefix) {
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (!String(tab?.url || "").startsWith(readyUrlPrefix)) return;
-  }
+  const excludedPrefixes = state.flow.cookie_policy.ready_url_exclude_prefixes || [];
+  if (excludedPrefixes.some((prefix) => currentUrl.startsWith(prefix))) return;
+  if (readyUrlPrefix && !currentUrl.startsWith(readyUrlPrefix) && excludedPrefixes.length === 0) return;
   const cookies = await getMatchingCookies(state.flow.cookie_policy);
   const baselines = new Set(state.cookieBaselines || []);
   let cookie = null;
