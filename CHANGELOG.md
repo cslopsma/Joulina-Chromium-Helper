@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.35
+
+- Restore the last proven working Google flow by accepting the first matching Google OAuth cookie without stale-cookie fingerprint filtering.
+- Keep the `/joulina` completion page, update synchronization, paired runtime endpoint, and diagnostics behavior unchanged.
+
 ## 1.2.34
 
 - Restore the previously working completion behavior by opening `/joulina` after Google flow completion.

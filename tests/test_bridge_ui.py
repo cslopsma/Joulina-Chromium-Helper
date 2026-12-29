@@ -51,9 +51,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'new XMLHttpRequest()' in background
     assert 'transport: "xhr"' in background
     assert 'chrome.cookies.getAll({name: "oauth_token"})' in background
-    assert 'oauthCookieFingerprints' in background
-    assert 'oauthCookieBaselines' in background
-    assert 'google_oauth_cookie_ignored_stale' in background
+    assert 'oauthCookieFingerprints' not in background
+    assert 'oauthCookieBaselines' not in background
+    assert 'google_oauth_cookie_ignored_stale' not in background
     assert 'chrome.tabs.onUpdated.addListener' in background
     assert 'chrome.cookies.onChanged.addListener' in background
     assert 'chrome.alarms.onAlarm.addListener' in background
@@ -65,7 +65,7 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'google_vault_completion_started' in background
     assert 'google_vault_completion_accepted' in background
     assert 'google_vault_completion_failed' in background
-    assert 'chrome.tabs.create({url: `${state.origin}/joulina`, active: true})' in background
+    assert 'chrome.tabs.create({url: `${state.origin}/joulina`})' in background
     assert 'google_completion_reused_tab' not in background
     assert 'state.flow?.return_path' not in background
     assert 'message?.type === "vault-event"' in background
