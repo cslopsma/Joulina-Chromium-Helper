@@ -216,12 +216,14 @@ async function completePairing(tabId, vaultKeys) {
   const state = await getState();
   if (!state || state.status !== "unlock" || state.embeddedTabId !== tabId) return;
   await setState({...state, status: "completing", message: "Accountgegevens intern verwerken…"});
+  await diagnostic("google_vault_completion_started", {origin: state.origin, detail: `tab=${tabId}`});
   const result = await postHandoff(state.origin, state.callbackPath, {
     action: "complete",
     token: state.token,
     oauth_token: state.oauthToken,
     vault_keys: typeof vaultKeys === "string" ? vaultKeys : JSON.stringify(vaultKeys),
   });
+  await diagnostic("google_vault_completion_accepted", {origin: state.origin, detail: `tab=${tabId}`});
   await chrome.tabs.remove(tabId).catch(() => {});
   await setState({status: "completed", message: "Google-account verbonden", account: result.account});
   await chrome.tabs.create({url: `${state.origin}/joulina`});
@@ -564,8 +566,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return;
   }
+  if (message?.type === "vault-event" && sender.tab?.id) {
+    const allowed = new Set(["vault_page_loaded", "vault_hook_ready", "vault_keys_captured", "vault_closed"]);
+    if (allowed.has(message.event)) {
+      diagnostic(`google_${message.event}`, {
+        detail: message.event === "vault_keys_captured"
+          ? `tab=${sender.tab.id} hasValue=${Boolean(message.detail?.hasValue)}`
+          : `tab=${sender.tab.id}`,
+      });
+    }
+    return;
+  }
   if (message?.type === "vault-keys" && sender.tab?.id) {
     completePairing(sender.tab.id, message.vaultKeys).catch(async (error) => {
+      await diagnostic("google_vault_completion_failed", {
+        level: "error",
+        error: error.message,
+        detail: `tab=${sender.tab.id}`,
+      });
       await setState({status: "error", message: error.message});
     });
   }

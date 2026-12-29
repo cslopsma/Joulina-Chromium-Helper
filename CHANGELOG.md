@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.26
+
+- Keep the Google security-key callback hook active beyond long PIN and 2FA waits.
+- Record safe unlock-page, callback, and completion diagnostics without logging vault data.
+
 ## 1.2.25
 
 - Continue Google EmbeddedSetup from native tab and cookie events without depending only on page polling.

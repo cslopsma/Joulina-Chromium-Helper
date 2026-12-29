@@ -56,6 +56,15 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'google_oauth_cookie_detected' in background
     assert 'google_login_tab_opened' in background
     assert 'google_login_page_observed' in background
+    assert 'google_vault_completion_started' in background
+    assert 'google_vault_completion_accepted' in background
+    assert 'google_vault_completion_failed' in background
+    assert 'message?.type === "vault-event"' in background
+    security_main = (Path(__file__).parents[1] / 'security-main.js').read_text(encoding='utf-8')
+    assert 'setInterval(patch, 50)' in security_main
+    assert '120000' not in security_main
+    assert 'vault_keys_captured' in security_main
+    assert 'vault_closed' in security_main
     assert 'haPairingId: result.pairing_id' in background
     assert 'message?.type === "bridge-status"' in background
     assert 'chrome.runtime.sendMessage' in popup
