@@ -2,9 +2,11 @@ const VERSION = chrome.runtime.getManifest().version;
 const SOURCE = "joulina-chromium-helper";
 
 function publish(detail) {
-  document.documentElement.dataset.joulinaExtensionVersion = detail.version;
-  document.documentElement.dataset.joulinaExtensionUpdate = detail.updateStatus || "unknown";
-  window.dispatchEvent(new CustomEvent("joulina-extension-status", {detail: {...detail, source: SOURCE}}));
+  const payload = {...detail, source: SOURCE};
+  document.documentElement.dataset.joulinaExtensionVersion = payload.version || VERSION;
+  document.documentElement.dataset.joulinaExtensionUpdate = payload.updateStatus || "unknown";
+  document.documentElement.dataset.joulinaExtensionResponse = JSON.stringify(payload);
+  window.dispatchEvent(new CustomEvent("joulina-extension-status", {detail: payload}));
 }
 
 async function isPairedOrigin() {
@@ -20,8 +22,13 @@ async function heartbeatPairing() {
 }
 
 window.addEventListener("joulina-extension-request", async (event) => {
-  const request = event.detail;
+  let storedRequest = {};
+  try {
+    storedRequest = JSON.parse(document.documentElement.dataset.joulinaBridgeRequest || "{}");
+  } catch {}
+  const request = {...storedRequest, ...(event.detail || {})};
   if (!request || !/^joulina_[a-z0-9_]+$/.test(request.source || "")) return;
+  delete document.documentElement.dataset.joulinaBridgeRequest;
   if (!await isPairedOrigin()) {
     publish({
       ok: false,

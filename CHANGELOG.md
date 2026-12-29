@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.21
+
+- Carry Bridge requests and responses through DOM dataset state across Chrome MAIN and ISOLATED worlds.
+- Prevent Tracking from timing out when `CustomEvent.detail` is unavailable in the content-script world.
+
 ## 1.2.20
 
 - Inject the Bridge content script immediately into already-open Home Assistant tabs after pairing.

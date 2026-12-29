@@ -61,7 +61,10 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'clear-diagnostics' in background
     assert 'status_transport_error' in background
     assert 'degraded: !explicitInvalid' in background
-    assert 'request.type === "bridge-status"' in (Path(__file__).parents[1] / 'ha-bridge.js').read_text(encoding='utf-8')
+    ha_bridge = (Path(__file__).parents[1] / 'ha-bridge.js').read_text(encoding='utf-8')
+    assert 'request.type === "bridge-status"' in ha_bridge
+    assert 'joulinaBridgeRequest' in ha_bridge
+    assert 'joulinaExtensionResponse' in ha_bridge
     assert 'Gekoppeld · tijdelijk offline' in popup
     assert 'Diagnostieklog' in (Path(__file__).parents[1] / 'popup.html').read_text(encoding='utf-8')
 
