@@ -8,6 +8,8 @@ const copyDiagnostics = document.querySelector("#copy-diagnostics");
 const clearDiagnostics = document.querySelector("#clear-diagnostics");
 const checkUpdate = document.querySelector("#check-update");
 const downloadUpdate = document.querySelector("#download-update");
+const pluginVersion = document.querySelector("#plugin-version");
+pluginVersion.textContent = `v${chrome.runtime.getManifest().version}`;
 
 function formatDiagnostics(events) {
   if (!events?.length) return "Nog geen gebeurtenissen.";

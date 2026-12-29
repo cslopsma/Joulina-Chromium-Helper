@@ -5,6 +5,8 @@ const openJoulina = document.querySelector("#open-joulina");
 const statusElement = document.querySelector("#status");
 const logs = document.querySelector("#logs");
 const copyLogs = document.querySelector("#copy-logs");
+const pluginVersion = document.querySelector("#plugin-version");
+pluginVersion.textContent = `v${chrome.runtime.getManifest().version}`;
 
 function setStatus(message, kind = "") {
   statusElement.textContent = message;
@@ -106,7 +108,10 @@ connect.addEventListener("click", async () => {
     const result = await chrome.runtime.sendMessage({type: "pair-home-assistant", origin, token, correlationId: id});
     if (!result?.ok) throw new Error(result?.error || "Koppelen via Home Assistant is mislukt.");
     await chrome.storage.session.remove("haPairTokenDraft");
-    setStatus("Gekoppeld opgeslagen. De live status wordt automatisch opnieuw bevestigd.", "ok");
+    const live = await chrome.runtime.sendMessage({type: "bridge-status"}).catch(() => ({}));
+    setStatus(live?.paired
+      ? `Gekoppeld · plugin v${live.version || chrome.runtime.getManifest().version} · Bridge online${live.updateAvailable ? ` · update v${live.availableVersion} beschikbaar` : ""}`
+      : "Gekoppeld opgeslagen. De live status wordt automatisch opnieuw bevestigd.", "ok");
     await refreshLogs();
   } catch (error) {
     await log("pairing_connect_tab_failed", {origin: originInput.value.trim(), level: "error", error: error.message || String(error), exceptionType: error.name});

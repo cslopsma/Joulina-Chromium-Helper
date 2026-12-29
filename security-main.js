@@ -1,4 +1,8 @@
 (() => {
+  const unlockFlow = new URL(location.href).pathname.startsWith("/encryption/unlock/")
+    || new URL(location.href).searchParams.get("flowName") === "EncryptionUnlockAndroid";
+  if (!unlockFlow) return;
+
   let sent = false;
   const notify = (event, detail = {}) => {
     window.dispatchEvent(new CustomEvent("joulina-vault-event", {detail: {event, ...detail}}));

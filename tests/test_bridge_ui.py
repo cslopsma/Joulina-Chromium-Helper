@@ -68,6 +68,8 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert '120000' not in security_main
     assert 'vault_keys_captured' in security_main
     assert 'vault_closed' in security_main
+    assert 'EncryptionUnlockAndroid' in security_main
+    assert '/v3/signin/challenge/' not in security_main
     assert 'haPairingId: result.pairing_id' in background
     assert 'message?.type === "bridge-status"' in background
     assert 'chrome.runtime.sendMessage' in popup
@@ -113,6 +115,29 @@ def test_paired_plugin_sync_supports_update_search_and_verified_download() -> No
     assert 'plugin_diagnostics' in adapter
     assert 'result["data"]' in adapter
     assert 'sha256' in adapter
+
+
+def test_unlock_scripts_match_google_challenge_redirects() -> None:
+    manifest = (Path(__file__).parents[1] / "manifest.json").read_text(encoding="utf-8")
+
+    assert manifest.count('"matches": ["https://accounts.google.com/*"]') == 3
+    assert 'security-main.js' in manifest
+    assert 'security-isolated.js' in manifest
+
+
+def test_popup_and_pairing_page_show_the_runtime_plugin_version() -> None:
+    root = Path(__file__).parents[1]
+    popup_html = (root / "popup.html").read_text(encoding="utf-8")
+    popup_js = (root / "popup.js").read_text(encoding="utf-8")
+    connect_html = (root / "connect.html").read_text(encoding="utf-8")
+    connect_js = (root / "connect.js").read_text(encoding="utf-8")
+
+    assert 'id="plugin-version"' in popup_html
+    assert 'id="plugin-version"' in connect_html
+    assert 'chrome.runtime.getManifest().version' in popup_js
+    assert 'chrome.runtime.getManifest().version' in connect_js
+    assert 'bridge-status' in connect_js
+    assert 'live.updateAvailable' in connect_js
 
 
 def test_extension_google_cookie_scope_is_explicit() -> None:

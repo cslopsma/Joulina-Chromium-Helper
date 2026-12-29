@@ -25,7 +25,22 @@ PLUGIN_SOURCES = (
 )
 
 
+def validate_versions() -> str:
+    plugin_manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8-sig"))
+    addon_manifest = json.loads((COMPONENT / "manifest.json").read_text(encoding="utf-8-sig"))
+    app_manifest = json.loads((ROOT / "joulina-app.json").read_text(encoding="utf-8-sig"))
+    versions = {
+        str(plugin_manifest.get("version") or ""),
+        str(addon_manifest.get("version") or ""),
+        str(app_manifest.get("version") or ""),
+    }
+    if len(versions) != 1 or "" in versions:
+        raise RuntimeError(f"Bridge version mismatch: plugin/add-on/app={sorted(versions)}")
+    return versions.pop()
+
+
 def build_plugin() -> None:
+    version = validate_versions()
     plugin_dir = COMPONENT / "plugin"
     plugin_dir.mkdir(parents=True, exist_ok=True)
     target = plugin_dir / "JoulinaChromiumPlugin.zip"
@@ -33,6 +48,10 @@ def build_plugin() -> None:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for relative in PLUGIN_SOURCES:
             archive.write(ROOT / relative, relative)
+    with zipfile.ZipFile(target) as archive:
+        packaged = json.loads(archive.read("manifest.json").decode("utf-8-sig"))
+    if str(packaged.get("version") or "") != version:
+        raise RuntimeError("Packaged plugin version does not match Bridge add-on")
 
 
 def validate_component() -> dict:

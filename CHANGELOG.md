@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.29
+
+- Capture Google's current `EncryptionUnlockAndroid` challenge redirects in addition to legacy `/encryption/unlock/` pages.
+- Keep the vault hook runtime-gated to unlock flows while injecting it early enough on every Google Accounts navigation.
+
 ## 1.2.28
 
 - Notify paired plugins when a newer Bridge-managed plugin package is available and let them check on demand.
