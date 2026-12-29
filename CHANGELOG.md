@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.33
+
+- Honor a validated product-owned local return path after browser completion.
+- Return Google authentication directly to Tracking's Tag toevoegen flow in the existing Home Assistant tab.
+
 ## 1.2.32
 
 - Reuse and activate the existing paired Home Assistant tab after Google completion instead of opening a duplicate page.

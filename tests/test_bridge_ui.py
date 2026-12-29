@@ -66,6 +66,8 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'google_vault_completion_accepted' in background
     assert 'google_vault_completion_failed' in background
     assert 'google_completion_reused_tab' in background
+    assert 'return_path' in background
+    assert 'Ongeldig lokaal terugkeerpad' in background
     assert 'homeAssistantTabs.find' in background
     assert 'chrome.tabs.update(existing.id' in background
     assert 'message?.type === "vault-event"' in background
