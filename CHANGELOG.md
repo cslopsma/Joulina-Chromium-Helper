@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.31
+
+- Snapshot existing Google OAuth-cookie fingerprints before EmbeddedSetup starts.
+- Ignore stale cookies, wait for a newly issued cookie, and report that distinction without logging token values.
+
 ## 1.2.30
 
 - Route paired plugin updates and diagnostics through Core's generic runtime endpoint instead of an unregistered legacy Home Assistant view.
