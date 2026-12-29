@@ -102,7 +102,9 @@ def test_paired_plugin_sync_supports_update_search_and_verified_download() -> No
     html = (root / "popup.html").read_text(encoding="utf-8")
     adapter = (root / "custom_components/joulina_chromium_bridge/__init__.py").read_text(encoding="utf-8")
 
-    assert '"/api/joulina_chromium_bridge/plugin_sync"' in background
+    assert '"/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair"' in background
+    assert 'action: "plugin_sync"' in background
+    assert 'plugin_action: action' in background
     assert 'const {data: _data, ...metadata} = update' in background
     assert 'update_check_completed' in background
     assert 'updateAvailable' in background
@@ -111,10 +113,9 @@ def test_paired_plugin_sync_supports_update_search_and_verified_download() -> No
     assert 'verifyChecksum' in popup
     assert 'crypto.subtle.digest("SHA-256"' in popup
     assert 'link.download' in popup
+    assert 'Legacy compatibility stub' in adapter
     assert 'PluginSyncView' in adapter
-    assert 'plugin_diagnostics' in adapter
-    assert 'result["data"]' in adapter
-    assert 'sha256' in adapter
+    assert 'sha256' in (root / 'custom_components/joulina_chromium_bridge/joulina_modules/bridge/main.py').read_text(encoding='utf-8')
 
 
 def test_unlock_scripts_match_google_challenge_redirects() -> None:

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import secrets
 import sys
 import time
+import zipfile
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -162,6 +165,56 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
         client["last_seen"] = now
         diagnostic("heartbeat_accepted", payload)
         return {"paired": True, "online": True}
+    if operation == "plugin_sync":
+        pairing_id = str(payload.get("pairing_id") or "")
+        client = paired_clients.get(pairing_id)
+        origin = str(payload.get("origin") or "")
+        if not isinstance(client, dict) or client.get("origin") != origin:
+            raise ValueError("pairing is no longer registered")
+        extension_version = str(payload.get("extension_version") or "")
+        client["extension_version"] = extension_version
+        client["last_seen"] = now
+        plugin_path = Path(__file__).resolve().parents[2] / "plugin" / "JoulinaChromiumPlugin.zip"
+        plugin_bytes = plugin_path.read_bytes()
+        with zipfile.ZipFile(BytesIO(plugin_bytes)) as archive:
+            plugin_manifest = json.loads(archive.read("manifest.json").decode("utf-8-sig"))
+        latest_version = str(plugin_manifest.get("version") or "0.0.0")
+        raw_events = payload.get("events")
+        accepted = 0
+        if isinstance(raw_events, list):
+            for raw in raw_events[-50:]:
+                if not isinstance(raw, dict):
+                    continue
+                event = str(raw.get("event") or "plugin_event")[:100]
+                if not event.startswith(("google_", "handoff_", "bridge_", "pairing_", "content_", "status_", "update_", "popup_", "extension_")):
+                    continue
+                level = str(raw.get("level") or "info")
+                if level not in {"info", "warn", "error"}:
+                    level = "info"
+                diagnostic(event, {
+                    "correlation_id": raw.get("correlationId") or raw.get("correlation_id"),
+                    "origin": origin,
+                    "extension_version": extension_version,
+                    "detail": _safe_plugin_text(raw.get("detail")),
+                }, level=level, error=_safe_plugin_text(raw.get("error")))
+                accepted += 1
+        result = {
+            "ok": True,
+            "accepted": accepted,
+            "version": extension_version,
+            "latest_version": latest_version,
+            "update_available": extension_version != latest_version,
+            "filename": plugin_path.name,
+            "sha256": hashlib.sha256(plugin_bytes).hexdigest(),
+        }
+        if payload.get("download") and result["update_available"]:
+            result["data"] = base64.b64encode(plugin_bytes).decode("ascii")
+        diagnostic("plugin_sync_accepted", {
+            "origin": origin,
+            "extension_version": extension_version,
+            "detail": f"latest={latest_version} events={accepted}",
+        })
+        return result
     if operation == "plugin_diagnostics":
         pairing_id = str(payload.get("pairing_id") or "")
         client = paired_clients.get(pairing_id)

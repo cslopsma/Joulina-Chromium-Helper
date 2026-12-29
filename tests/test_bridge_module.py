@@ -133,6 +133,42 @@ def test_plugin_diagnostics_require_pairing_and_redact_secrets() -> None:
         MODULE.handle("plugin_diagnostics", {"pairing_id": "invalid", "events": []})
 
 
+def test_plugin_sync_returns_matching_package_and_binds_origin(tmp_path, monkeypatch) -> None:
+    pairing = MODULE.handle("consume_pairing", {
+        "token": MODULE.handle("create_pairing", {})["token"],
+        "origin": "http://ha",
+    })
+    plugin_dir = tmp_path / "plugin"
+    plugin_dir.mkdir()
+    import zipfile
+    plugin_zip = plugin_dir / "JoulinaChromiumPlugin.zip"
+    with zipfile.ZipFile(plugin_zip, "w") as archive:
+        archive.writestr("manifest.json", json.dumps({"version": "9.9.9"}))
+    module_file = tmp_path / "joulina_modules" / "bridge" / "main.py"
+    module_file.parent.mkdir(parents=True)
+    module_file.write_text("", encoding="utf-8")
+    monkeypatch.setattr(MODULE, "__file__", str(module_file))
+
+    result = MODULE.handle("plugin_sync", {
+        "pairing_id": pairing["pairing_id"],
+        "origin": "http://ha",
+        "extension_version": "1.0.0",
+        "events": [],
+        "download": True,
+    })
+
+    assert result["latest_version"] == "9.9.9"
+    assert result["update_available"] is True
+    assert result["data"]
+    assert len(result["sha256"]) == 64
+    with pytest.raises(ValueError, match="pairing is no longer registered"):
+        MODULE.handle("plugin_sync", {
+            "pairing_id": pairing["pairing_id"],
+            "origin": "http://wrong",
+            "extension_version": "1.0.0",
+        })
+
+
 def test_bridge_approves_capability_browser_session() -> None:
     request = {
         "capability": "browser_bridge",

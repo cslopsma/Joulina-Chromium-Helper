@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.30
+
+- Route paired plugin updates and diagnostics through Core's generic runtime endpoint instead of an unregistered legacy Home Assistant view.
+- Fix the plugin update HTTP 404 while keeping package version, checksum, logs, and origin validation inside the Bridge runtime module.
+
 ## 1.2.29
 
 - Capture Google's current `EncryptionUnlockAndroid` challenge redirects in addition to legacy `/encryption/unlock/` pages.

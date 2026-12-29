@@ -1,7 +1,7 @@
 importScripts("uuid.js");
 
 const GOOGLE_OAUTH_ALARM = "joulina-google-oauth-check";
-const PLUGIN_SYNC_PATH = "/api/joulina_chromium_bridge/plugin_sync";
+const PLUGIN_SYNC_PATH = "/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair";
 
 async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
@@ -404,7 +404,8 @@ async function syncPlugin(origin, action = "check") {
         return {ok: response.ok, status: response.status, data};
       },
       args: [`${origin}${PLUGIN_SYNC_PATH}`, {
-        action,
+        action: "plugin_sync",
+        plugin_action: action,
         pairing_id: haPairingId,
         origin,
         extension_version: chrome.runtime.getManifest().version,

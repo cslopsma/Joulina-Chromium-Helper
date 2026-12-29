@@ -57,7 +57,7 @@ def _plugin_release() -> dict[str, str]:
 
 
 class PluginSyncView(HomeAssistantView):
-    """Exchange safe diagnostics and update metadata with a paired browser plugin."""
+    """Legacy compatibility stub; pure Core runtimes use the generic pair gateway."""
 
     url = "/api/joulina_chromium_bridge/plugin_sync"
     name = "api:joulina_chromium_bridge:plugin_sync"
