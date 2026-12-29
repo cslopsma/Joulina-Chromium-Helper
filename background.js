@@ -90,7 +90,51 @@ function cookieUrl(cookie) {
 
 function normalizeFlow(rawFlow) {
   if (rawFlow?.schema !== FLOW_SCHEMA) throw new Error("Niet-ondersteund browserflow-schema");
-  return rawFlow;
+  if (rawFlow.steps !== undefined && rawFlow.capture !== undefined) {
+    throw new Error("Browserflow combineert legacy capture met steps");
+  }
+  const steps = rawFlow.steps !== undefined
+    ? rawFlow.steps
+    : rawFlow.capture
+      ? [{...rawFlow.capture, kind: "capture"}]
+      : [];
+  return {...rawFlow, steps};
+}
+
+function validateCaptureStep(capture, usedKeys) {
+  if (capture.type !== "window_method") throw new Error("Niet-ondersteunde browsercapture");
+  if (!/^https:\/\//.test(capture.url_prefix || "")) throw new Error("Capture vereist een HTTPS-prefix");
+  if (capture.object_path?.length > 160 || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(capture.object_path || "")) throw new Error("Ongeldig capture-objectpad");
+  if (!/^[A-Za-z_$][\w$]*$/.test(capture.method || "")) throw new Error("Ongeldige capturemethode");
+  if (!Number.isInteger(capture.argument_index) || capture.argument_index < 0 || capture.argument_index > 8) throw new Error("Ongeldige captureargumentindex");
+  if (!Number.isInteger(capture.wait_timeout_ms) || capture.wait_timeout_ms < 1000 || capture.wait_timeout_ms > 30000) throw new Error("Ongeldige capturetimeout");
+  if (capture.serialize !== undefined && capture.serialize !== "json") throw new Error("Ongeldige captureserialisatie");
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(capture.capture_as || "") || ["action", "token", ...usedKeys].includes(capture.capture_as)) {
+    throw new Error("Ongeldige of dubbele capturenaam");
+  }
+  usedKeys.push(capture.capture_as);
+}
+
+function validateFormStep(form) {
+  if (!/^https:\/\//.test(form.url_prefix || "")) throw new Error("Formulierstap vereist een HTTPS-prefix");
+  if (!Number.isInteger(form.wait_timeout_ms) || form.wait_timeout_ms < 1000 || form.wait_timeout_ms > 30000) {
+    throw new Error("Ongeldige formuliertimeout");
+  }
+  if (!Array.isArray(form.fields) || !form.fields.length || form.fields.length > 16) throw new Error("Ongeldige formuliervelden");
+  for (const field of form.fields) {
+    if (typeof field?.selector !== "string" || !field.selector || field.selector.length > 256) throw new Error("Ongeldige formulierveldselector");
+    const hasValue = Object.hasOwn(field, "value");
+    const hasValueFrom = typeof field.value_from === "string";
+    if (hasValue === hasValueFrom || (hasValue && (typeof field.value !== "string" || field.value.length > 4096))) {
+      throw new Error("Formulierveld vereist precies een geldige waarde");
+    }
+    if (hasValueFrom && !/^(prepared|captures)\.[A-Za-z0-9_]{1,64}$/.test(field.value_from)) {
+      throw new Error("Ongeldige formulierwaardereferentie");
+    }
+  }
+  if (typeof form.submit_selector !== "string" || !form.submit_selector || form.submit_selector.length > 256) {
+    throw new Error("Ongeldige formulieractie-selector");
+  }
 }
 
 function validateFlow(rawFlow, origin) {
@@ -134,16 +178,12 @@ function validateFlow(rawFlow, origin) {
     const target = new URL(continueSpec.url);
     if (target.protocol !== "https:") throw new Error("Vervolg-URL vereist HTTPS");
   }
-  const capture = flow.capture;
-  if (capture) {
-    if (capture.type !== "window_method") throw new Error("Niet-ondersteunde browsercapture");
-    if (!/^https:\/\//.test(capture.url_prefix || "")) throw new Error("Capture vereist een HTTPS-prefix");
-    if (capture.object_path?.length > 160 || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(capture.object_path || "")) throw new Error("Ongeldig capture-objectpad");
-    if (!/^[A-Za-z_$][\w$]*$/.test(capture.method || "")) throw new Error("Ongeldige capturemethode");
-    if (!Number.isInteger(capture.argument_index) || capture.argument_index < 0 || capture.argument_index > 8) throw new Error("Ongeldige captureargumentindex");
-    if (!Number.isInteger(capture.wait_timeout_ms) || capture.wait_timeout_ms < 1000 || capture.wait_timeout_ms > 30000) throw new Error("Ongeldige capturetimeout");
-    if (capture.serialize !== undefined && capture.serialize !== "json") throw new Error("Ongeldige captureserialisatie");
-    if (!/^[A-Za-z0-9_]{1,64}$/.test(capture.capture_as || "") || ["action", "token", captureKey].includes(capture.capture_as)) throw new Error("Ongeldige capturenaam");
+  if (!Array.isArray(flow.steps) || flow.steps.length > 16) throw new Error("Ongeldige browserflowstappen");
+  const usedKeys = [captureKey];
+  for (const step of flow.steps) {
+    if (step?.kind === "capture") validateCaptureStep(step, usedKeys);
+    else if (step?.kind === "form") validateFormStep(step);
+    else throw new Error("Ongeldig browserflowstaptype");
   }
   if (!/^[A-Za-z0-9_]{1,64}$/.test(flow.completion?.callback_action || "complete")) throw new Error("Ongeldige completionactie");
   const returnUrl = new URL(flow.completion?.return_path || "/joulina", origin);
@@ -289,7 +329,7 @@ async function postHandoff(origin, callbackPath, payload) {
 }
 
 function validateSessionRequest(request) {
-  if (!request || request.capability !== "browser_bridge" || !["1.0", "1.1"].includes(request.version)) {
+  if (!request || request.capability !== "browser_bridge" || !["1.0", "1.1", "1.2"].includes(request.version)) {
     throw new Error("Ongeldig browserverzoek");
   }
   const origin = new URL(request.origin).origin;
@@ -303,7 +343,7 @@ function flowPermissionOrigins(flow) {
   const values = [flow.start_url, ...(flow.cookie_policy.urls || [])];
   for (const rule of flow.cookie_policy.ready_condition?.all_of || []) values.push(...rule.values);
   if (flow.continue_on_cookie?.type === "url") values.push(flow.continue_on_cookie.url);
-  if (flow.capture?.url_prefix) values.push(flow.capture.url_prefix);
+  for (const step of flow.steps || []) if (step.url_prefix) values.push(step.url_prefix);
   return [...new Set(values.map((value) => `${new URL(value).origin}/*`))];
 }
 
@@ -369,12 +409,12 @@ async function advanceAfterCookie(state) {
   url = new URL(url).href;
   const allowedOrigins = flowPermissionOrigins(state.flow).map((pattern) => new URL(pattern).origin);
   if (!allowedOrigins.includes(new URL(url).origin)) throw new Error("Vervolg-URL valt buiten de gedeclareerde flow-hosts");
-  const captureState = state.flow.capture
-    ? {...state, status: "waiting_capture"}
+  const stepState = state.flow.steps.length
+    ? {...state, status: "waiting_step", stepIndex: 0}
     : state;
-  await setState(captureState);
+  await setState(stepState);
   await chrome.tabs.update(state.embeddedTabId, {url});
-  if (!state.flow.capture) await completeFlow(state.embeddedTabId);
+  if (!state.flow.steps.length) await completeFlowWithDiagnostics(state.embeddedTabId);
 }
 
 async function checkCookie(tabId) {
@@ -410,31 +450,40 @@ async function checkCookie(tabId) {
   await advanceAfterCookie(updated);
 }
 
-function captureUrlMatches(url, capture) {
-  return String(url || "").startsWith(capture.url_prefix);
+function stepUrlMatches(url, step) {
+  return String(url || "").startsWith(step.url_prefix);
 }
 
-async function installCaptureBridge(tabId, state) {
-  const capture = state.flow.capture;
-  if (!capture || state.status !== "waiting_capture") return;
-  const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab) return;
-  if (!captureUrlMatches(tab.url, capture)) {
-    let safeUrl = "invalid_url";
-    try {
-      const parsed = new URL(tab.url);
-      safeUrl = `${parsed.origin}${parsed.pathname}`;
-    } catch {}
-    if (state.lastCaptureMismatchUrl !== safeUrl) {
-      await setState({...state, lastCaptureMismatchUrl: safeUrl});
-      await diagnostic("browser_flow_capture_url_mismatch", {
-        origin: state.origin,
-        detail: `flow=${state.flow.id} tab=${tabId} url=${safeUrl}`,
-      });
-    }
+async function advanceFlowStep(tabId, state, captured = {}) {
+  const latest = await getState();
+  if (!latest || latest.status !== "waiting_step" || latest.captureNonce !== state.captureNonce || latest.stepIndex !== state.stepIndex) return;
+  const nextState = {
+    ...latest,
+    captures: {...latest.captures, ...captured},
+    stepIndex: state.stepIndex + 1,
+  };
+  await setState(nextState);
+  if (nextState.stepIndex >= nextState.flow.steps.length) {
+    await completeFlowWithDiagnostics(tabId);
     return;
   }
-  await diagnostic("browser_flow_capture_injected", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
+  await runFlowStep(tabId, nextState);
+}
+
+function formValues(state, step) {
+  return step.fields.map((field) => {
+    let value = field.value;
+    if (field.value_from) {
+      const [scope, key] = field.value_from.split(".");
+      value = scope === "prepared" ? state.prepared?.[key] : state.captures?.[key];
+    }
+    if (value === undefined || value === null) throw new Error(`Formulierwaarde ontbreekt: ${field.value_from}`);
+    return {selector: field.selector, value: String(value)};
+  });
+}
+
+async function runCaptureStep(tabId, state, capture) {
+  await diagnostic("browser_flow_capture_injected", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
   const captureRun = await chrome.scripting.executeScript({
     target: {tabId},
     world: "MAIN",
@@ -478,30 +527,100 @@ async function installCaptureBridge(tabId, state) {
         window.setTimeout(() => finish(null), spec.wait_timeout_ms);
       });
     },
-    args: [state.flow.id, state.captureNonce, capture],
+    args: [state.flow.id, `${state.captureNonce}-${state.stepIndex}`, capture],
   }).catch(async (error) => {
     await diagnostic("browser_flow_capture_injection_failed", {origin: state.origin, level: "warn", error: error.message});
     return [];
   });
   const value = captureRun?.[0]?.result;
-  if (value === undefined || value === null) return;
+  if (value === undefined || value === null) return false;
   let serialized = value;
   if (capture.serialize === "json" && typeof serialized !== "string") serialized = JSON.stringify(serialized);
-  const latest = await getState();
-  if (!latest || latest.status !== "waiting_capture" || latest.captureNonce !== state.captureNonce) return;
-  await setState({...latest, captures: {...latest.captures, [capture.capture_as]: serialized}});
-  await diagnostic("browser_flow_capture_received", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
+  await diagnostic("browser_flow_capture_received", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
+  await advanceFlowStep(tabId, state, {[capture.capture_as]: serialized});
+  return true;
+}
+
+async function runFormStep(tabId, state, form) {
+  const fields = formValues(state, form);
+  await diagnostic("browser_flow_form_started", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
+  const formRun = await chrome.scripting.executeScript({
+    target: {tabId},
+    world: "MAIN",
+    func: async (spec, values) => {
+      const deadline = Date.now() + spec.wait_timeout_ms;
+      const controls = [];
+      while (Date.now() < deadline) {
+        controls.length = 0;
+        for (const field of values) controls.push(document.querySelector(field.selector));
+        if (controls.every(Boolean) && document.querySelector(spec.submit_selector)) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      }
+      if (!controls.length || controls.some((control) => !control) || !document.querySelector(spec.submit_selector)) return false;
+      values.forEach((field, index) => {
+        const control = controls[index];
+        const prototype = control instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : control instanceof HTMLSelectElement
+            ? HTMLSelectElement.prototype
+            : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+        if (setter) setter.call(control, field.value);
+        else control.value = field.value;
+        control.dispatchEvent(new Event("input", {bubbles: true}));
+        control.dispatchEvent(new Event("change", {bubbles: true}));
+      });
+      document.querySelector(spec.submit_selector).click();
+      return true;
+    },
+    args: [form, fields],
+  }).catch(async (error) => {
+    await diagnostic("browser_flow_form_failed", {origin: state.origin, level: "warn", error: error.message});
+    return [];
+  });
+  if (!formRun?.[0]?.result) return false;
+  await diagnostic("browser_flow_form_completed", {origin: state.origin, detail: `flow=${state.flow.id} step=${state.stepIndex} tab=${tabId}`});
+  await advanceFlowStep(tabId, state);
+  return true;
+}
+
+async function runFlowStep(tabId, state) {
+  if (state.status !== "waiting_step") return;
+  const step = state.flow.steps[state.stepIndex];
+  if (!step) {
+    await completeFlowWithDiagnostics(tabId);
+    return;
+  }
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return;
+  if (!stepUrlMatches(tab.url, step)) return;
+  const runningStep = `${state.captureNonce}:${state.stepIndex}`;
+  if (state.runningStep === runningStep) return;
+  await setState({...state, runningStep});
+  const succeeded = step.kind === "capture"
+    ? await runCaptureStep(tabId, state, step)
+    : await runFormStep(tabId, state, step);
+  if (!succeeded) {
+    const latest = await getState();
+    if (latest?.runningStep === runningStep && latest.stepIndex === state.stepIndex) {
+      await setState({...latest, runningStep: null});
+    }
+  }
+}
+
+async function completeFlowWithDiagnostics(tabId) {
   try {
     await completeFlow(tabId);
   } catch (error) {
-    await diagnostic("browser_flow_completion_failed", {origin: state.origin, level: "error", error: error.message});
+    const state = await getState();
+    await diagnostic("browser_flow_completion_failed", {origin: state?.origin, level: "error", error: error.message});
     throw error;
   }
 }
 
 async function completeFlow(tabId) {
   const state = await getState();
-  if (!state || state.embeddedTabId !== tabId || !["waiting_cookie", "waiting_capture"].includes(state.status)) return;
+  if (!state || state.embeddedTabId !== tabId || !["waiting_cookie", "waiting_step"].includes(state.status)) return;
   await setState({...state, status: "completing"});
   await diagnostic("browser_flow_completion_started", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
   const completion = state.flow.completion || {};
@@ -549,14 +668,14 @@ async function checkActiveFlow(tabId) {
   const state = await getState();
   if (!state || state.embeddedTabId !== tabId) return;
   if (state.status === "waiting_cookie") await checkCookie(tabId);
-  else if (state.status === "waiting_capture") await installCaptureBridge(tabId, state);
+  else if (state.status === "waiting_step") await runFlowStep(tabId, state);
   await installFlowObserver(tabId, state);
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== BROWSER_FLOW_ALARM) return;
   getState().then(async (state) => {
-    if (!state || !["waiting_cookie", "waiting_capture"].includes(state.status) || !Number.isInteger(state.embeddedTabId)) {
+    if (!state || !["waiting_cookie", "waiting_step"].includes(state.status) || !Number.isInteger(state.embeddedTabId)) {
       await chrome.alarms.clear(BROWSER_FLOW_ALARM);
       return;
     }

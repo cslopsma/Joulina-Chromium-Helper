@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Add request `1.2` declarative `steps` for multiple bounded window-method captures and form steering.
+- Preserve request `1.0`/`1.1` and legacy single-capture flows while advertising capability `1.2.0`.
+- Keep arbitrary script and executable page imports outside the browser-flow contract.
+
 ## 1.3.11
 
 - Remove the last product-specific plugin event-name exception so Bridge remains provider-neutral.

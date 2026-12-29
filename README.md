@@ -20,10 +20,37 @@ The browser plugin is a generic executor for `joulina.browser-flow/v1`; it is no
 - `start_url` and the user-facing login message;
 - `cookie_policy` with an exact cookie name, allowed domain suffixes/URLs, `ignore_existing`, optional `clear_existing`, and the callback field name;
 - `continue_on_cookie` as a trusted prepare-response field or a fixed HTTPS URL;
-- optional `capture.window_method` metadata: URL prefix, `window` object path, method name, argument index, serialization, and callback field name;
+- optional `capture` metadata for backward compatibility;
+- request version `1.2` `steps`, limited to bounded `capture` and `form` operations;
 - `completion.callback_action` and a same-origin `return_path`.
 
-The plugin validates the schema and host scopes, removes only cookies explicitly matched by the active flow, injects no app-supplied JavaScript, and reports only redacted `browser_flow_*` diagnostics. A product-specific URL, cookie, method, callback mapping, or return route can therefore change without changing the plugin. A request for a not-yet-authorized host is stored as a bounded pending request and requires the user to approve it once in the extension popup. New executable primitives, permissions, or flow-schema behavior still require a Bridge release.
+A request may import multiple capture steps:
+
+```json
+{
+  "steps": [
+    {"kind": "capture", "type": "window_method", "url_prefix": "https://provider.example/step-one", "object_path": "provider", "method": "ready", "argument_index": 0, "wait_timeout_ms": 10000, "serialize": "json", "capture_as": "first_value"},
+    {"kind": "capture", "type": "window_method", "url_prefix": "https://provider.example/step-two", "object_path": "provider", "method": "readyAgain", "argument_index": 0, "wait_timeout_ms": 10000, "capture_as": "second_value"}
+  ]
+}
+```
+
+A form step imports selectors and literal or previously captured values, then activates one submit control. It does not accept executable page code:
+
+```json
+{
+  "kind": "form",
+  "url_prefix": "https://provider.example/login",
+  "wait_timeout_ms": 10000,
+  "fields": [
+    {"selector": "input[name=email]", "value_from": "prepared.email"},
+    {"selector": "input[name=one-time-code]", "value": "123456"}
+  ],
+  "submit_selector": "button[type=submit]"
+}
+```
+
+The plugin validates schema, host scopes, selectors, timeouts, and field references. It removes only cookies explicitly matched by the active flow, injects no app-supplied JavaScript, and reports only redacted `browser_flow_*` diagnostics. A product-specific URL, cookie, method, form sequence, callback mapping, or return route can therefore change without changing the plugin. A request for a not-yet-authorized host is stored as a bounded pending request and requires the user to approve it once in the extension popup. New primitives beyond `capture` and `form`, broader browser permissions, or non-declarative execution still require a Bridge release.
 
 ## Production install and updates
 

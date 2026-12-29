@@ -63,7 +63,14 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'chrome.alarms.onAlarm.addListener' in background
     assert 'periodInMinutes: 0.5' in background
     assert 'browser_flow_poll' in background
-    assert 'installCaptureBridge' in background
+    assert 'runCaptureStep' in background
+    assert 'runFormStep' in background
+    assert 'flow.steps.length' in background
+    assert 'kind: "capture"' in background
+    assert ': await runFormStep(tabId, state, step)' in background
+    assert 'state.runningStep === runningStep' in background
+    assert 'eval(' not in background
+    assert 'new Function' not in background
     assert 'world: "MAIN"' in background
     assert 'captureRun?.[0]?.result' in background
     assert 'registry.resolvers' in background
@@ -138,7 +145,9 @@ def test_extension_uses_runtime_capture_instead_of_static_product_scripts() -> N
     addon_manifest = (root / "custom_components/joulina_chromium_bridge/manifest.json").read_text(encoding="utf-8")
 
     assert '"id": "bridge"' in addon_manifest
-    assert '"version": "1.0.2"' in addon_manifest
+    assert '"version": "1.0.3"' in addon_manifest
+    assert '"capability": "browser_bridge"' in addon_manifest
+    assert '"version": "1.2.0"' in addon_manifest
 
     assert '"content_scripts"' not in manifest
     assert 'security-main.js' not in manifest
