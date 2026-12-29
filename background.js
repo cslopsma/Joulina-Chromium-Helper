@@ -500,11 +500,33 @@ async function completeFlow(tabId) {
   await diagnostic("browser_flow_returned_new_tab", {origin: state.origin, detail: `flow=${state.flow.id}`});
 }
 
+async function installFlowObserver(tabId, state) {
+  if (!state || state.embeddedTabId !== tabId) return;
+  await chrome.scripting.executeScript({
+    target: {tabId},
+    world: "ISOLATED",
+    func: () => {
+      if (window.__joulinaFlowObserver) return;
+      window.__joulinaFlowObserver = true;
+      const report = () => chrome.runtime.sendMessage({type: "browser-flow-observed"}).catch(() => {});
+      report();
+      window.setInterval(report, 1000);
+    },
+  }).catch(async (error) => {
+    await diagnostic("browser_flow_observer_injection_failed", {
+      origin: state.origin,
+      level: "warn",
+      error: error.message,
+    });
+  });
+}
+
 async function checkActiveFlow(tabId) {
   const state = await getState();
   if (!state || state.embeddedTabId !== tabId) return;
   if (state.status === "waiting_cookie") await checkCookie(tabId);
   else if (state.status === "waiting_capture") await installCaptureBridge(tabId, state);
+  await installFlowObserver(tabId, state);
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -933,6 +955,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
+  }
+  if (message?.type === "browser-flow-observed" && sender.tab?.id) {
+    checkActiveFlow(sender.tab.id).catch(async (error) => {
+      await diagnostic("browser_flow_observer_failed", {level: "warn", error: error.message});
+    });
+    return;
   }
   if (message?.type === "start") {
     startPairing(message.request, sender.tab?.id || null)

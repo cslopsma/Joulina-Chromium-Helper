@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.5
+
+- Keep declarative browser flows progressing through a lightweight in-page observer while alarms and tab navigation events are idle.
+- Preserve consumer-owned URLs, cookie rules, capture methods, waits, callbacks, and redirects.
+
 ## 1.3.4
 
 - Record capture URL mismatches with origin and path only, omitting query strings and secrets.
