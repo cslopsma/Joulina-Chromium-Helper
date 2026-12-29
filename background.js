@@ -410,7 +410,14 @@ function startPairing(request, homeAssistantTabId = null) {
 async function startPairingNow(request, homeAssistantTabId = null) {
   const activeState = await getState();
   if (["preparing", "waiting_step", "completing"].includes(activeState?.status)) {
-    throw new Error("Er is al een actieve browserflow");
+    const activeTab = Number.isInteger(activeState.embeddedTabId)
+      ? await chrome.tabs.get(activeState.embeddedTabId).catch(() => null)
+      : null;
+    if (activeState.status === "preparing" || activeTab) {
+      throw new Error("Er is al een actieve browserflow");
+    }
+    await chrome.alarms.clear(BROWSER_FLOW_ALARM);
+    await setState({status: "stale", message: "Vorige browserflow-tab is gesloten"});
   }
   const startNonce = joulinaUuid();
   const sessionRequest = validateSessionRequest(request);
@@ -856,18 +863,24 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 
 chrome.cookies.onChanged.addListener((change) => {
-  getState().then(async (state) => {
+  enqueueFlowOperation(async () => {
+    const state = await getState();
     const step = state?.flow?.steps?.[state.stepIndex];
     if (state?.status !== "waiting_step" || step?.kind !== "cookie" || change.cookie.name !== step.name) return;
-    const valueFingerprint = change.cookie.value ? (await fingerprint(change.cookie.value)).slice(0, 12) : "-";
+    const valueFingerprint = change.cookie.value ? await fingerprint(change.cookie.value) : "";
     const tab = await chrome.tabs.get(state.embeddedTabId).catch(() => null);
     await diagnostic("browser_flow_cookie_observed", {
       origin: state.origin,
-      detail: `flow=${state.flow.id} step=${state.stepIndex} name=${change.cookie.name} domain=${change.cookie.domain} removed=${change.removed ? 1 : 0} cause=${change.cause} fingerprint=${valueFingerprint} url=${safeFlowUrl(tab?.url)}`,
+      detail: `flow=${state.flow.id} step=${state.stepIndex} name=${change.cookie.name} domain=${change.cookie.domain} removed=${change.removed ? 1 : 0} cause=${change.cause} fingerprint=${valueFingerprint.slice(0, 12) || "-"} url=${safeFlowUrl(tab?.url)}`,
     });
-    if (!change.removed && Number.isInteger(state.embeddedTabId)) {
-      return checkActiveFlow(state.embeddedTabId);
-    }
+    if (change.removed || !change.cookie.value || !Number.isInteger(state.embeddedTabId)) return;
+    if (!step.domains.some((suffix) => hostMatches(change.cookie.domain, suffix))) return;
+    if (!urlConditionMatches(String(tab?.url || ""), step.ready_condition)) return;
+    const baselines = new Set(state.cookieStates?.[state.stepIndex]?.baselines || []);
+    if (step.ignore_existing && baselines.has(valueFingerprint)) return;
+    await advanceFlowStep(state.embeddedTabId, state, {
+      [step.capture_as]: boundedCapturedValue(change.cookie.value),
+    });
   }).catch(async (error) => {
     const state = await getState();
     if (state?.embeddedTabId) await failActiveFlow(state.embeddedTabId, error);

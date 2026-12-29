@@ -66,7 +66,11 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'browser_flow_url_observed' in background
     assert 'browser_flow_cookie_observed' in background
     assert 'safeFlowUrl(changeInfo.url)' in background
-    assert 'fingerprint(change.cookie.value)).slice(0, 12)' in background
+    assert 'await fingerprint(change.cookie.value)' in background
+    assert 'fingerprint=${valueFingerprint.slice(0, 12)' in background
+    assert '[step.capture_as]: boundedCapturedValue(change.cookie.value)' in background
+    assert 'activeState.status === "preparing" || activeTab' in background
+    assert 'Vorige browserflow-tab is gesloten' in background
     assert 'cookie.value} url=' not in background
     assert 'request.version !== "1.3"' in background
     assert 'rawFlow.capture !== undefined' in background

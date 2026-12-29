@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3
+
+- Consume a fresh cookie directly from Chrome's explicit cookie change event after readiness and domain checks.
+- Remove a stale active-flow marker when its browser tab no longer exists so a new attempt can start cleanly.
+
 ## 1.5.2
 
 - Observe active-flow URL transitions without query/hash data and cookie changes without cookie values.
