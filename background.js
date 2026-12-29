@@ -160,10 +160,16 @@ function validateSessionRequest(request) {
   if (!request.flow?.start_url) throw new Error("Ontbrekende browserstart-URL");
   const startUrl = new URL(request.flow.start_url);
   if (startUrl.protocol !== "https:") throw new Error("Browserverzoek vereist HTTPS");
+  if (request.flow.return_path) {
+    const returnUrl = new URL(request.flow.return_path, origin);
+    if (returnUrl.origin !== origin || returnUrl.pathname !== "/joulina") {
+      throw new Error("Ongeldig lokaal terugkeerpad");
+    }
+  }
   return {...request, origin};
 }
 
-async function startPairing(request) {
+async function startPairing(request, homeAssistantTabId = null) {
   const sessionRequest = validateSessionRequest(request);
   const {origin, callback_path: callbackPath, token, flow} = sessionRequest;
   await setState({origin, callbackPath, token, flow, status: "preparing", message: "Koppelcode valideren…"});
@@ -178,6 +184,7 @@ async function startPairing(request) {
     status: "login",
     message: flow.login_message || "Rond de browserverbinding af",
     embeddedTabId: tab.id,
+    homeAssistantTabId,
     unlockUrl: prepared.unlock_url,
     oauthCookieBaselines,
   });
@@ -279,7 +286,17 @@ async function completePairing(tabId, vaultKeys) {
   await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
   await chrome.tabs.remove(tabId).catch(() => {});
   await setState({status: "completed", message: "Google-account verbonden", account: result.account});
-  await chrome.tabs.create({url: `${state.origin}/joulina`});
+  const returnUrl = new URL(state.flow?.return_path || "/joulina", state.origin).href;
+  const originalTab = Number.isInteger(state.homeAssistantTabId)
+    ? await chrome.tabs.get(state.homeAssistantTabId).catch(() => null)
+    : null;
+  if (originalTab?.id && new URL(originalTab.url || state.origin).origin === state.origin) {
+    await chrome.tabs.update(originalTab.id, {url: returnUrl, active: true});
+    await diagnostic("google_completion_reused_tab", {origin: state.origin, detail: `tab=${originalTab.id}`});
+    return;
+  }
+  await chrome.tabs.create({url: returnUrl, active: true});
+  await diagnostic("google_completion_created_tab", {origin: state.origin});
 }
 
 async function waitForTabOrigin(tabId, origin, correlationId) {
@@ -669,7 +686,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "start") {
-    startPairing(message.request)
+    startPairing(message.request, sender.tab?.id || null)
       .then(sendResponse)
       .catch((error) => sendResponse({ok: false, error: error.message}));
     return true;

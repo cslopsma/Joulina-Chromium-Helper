@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.37
+
+- Return to the exact Home Assistant tab that started the browser flow after Google authentication completes.
+- Honor only a validated `/joulina` return path supplied by the requesting product.
+
 ## 1.2.36
 
 - Ignore OAuth cookies that already existed before EmbeddedSetup starts, preventing stale cookies from redirecting to Google unlock before login.
