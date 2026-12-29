@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.4
+
+- Record capture URL mismatches with origin and path only, omitting query strings and secrets.
+- Deduplicate mismatch diagnostics while polling so redirects can be diagnosed without log flooding.
+
 ## 1.3.3
 
 - Return declarative window-method capture results directly from the MAIN-world script to the service worker.

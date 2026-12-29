@@ -394,7 +394,22 @@ async function installCaptureBridge(tabId, state) {
   const capture = state.flow.capture;
   if (!capture || state.status !== "waiting_capture") return;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab || !captureUrlMatches(tab.url, capture)) return;
+  if (!tab) return;
+  if (!captureUrlMatches(tab.url, capture)) {
+    let safeUrl = "invalid_url";
+    try {
+      const parsed = new URL(tab.url);
+      safeUrl = `${parsed.origin}${parsed.pathname}`;
+    } catch {}
+    if (state.lastCaptureMismatchUrl !== safeUrl) {
+      await setState({...state, lastCaptureMismatchUrl: safeUrl});
+      await diagnostic("browser_flow_capture_url_mismatch", {
+        origin: state.origin,
+        detail: `flow=${state.flow.id} tab=${tabId} url=${safeUrl}`,
+      });
+    }
+    return;
+  }
   await diagnostic("browser_flow_capture_injected", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
   const captureRun = await chrome.scripting.executeScript({
     target: {tabId},
