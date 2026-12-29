@@ -279,7 +279,18 @@ async function completePairing(tabId, vaultKeys) {
   await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
   await chrome.tabs.remove(tabId).catch(() => {});
   await setState({status: "completed", message: "Google-account verbonden", account: result.account});
-  await chrome.tabs.create({url: `${state.origin}/joulina`});
+  const homeAssistantTabs = await chrome.tabs.query({url: `${state.origin}/*`});
+  const existing = homeAssistantTabs.find((tab) => Number.isInteger(tab.id));
+  if (existing?.id) {
+    await chrome.tabs.update(existing.id, {url: `${state.origin}/joulina`, active: true});
+    await diagnostic("google_completion_reused_tab", {
+      origin: state.origin,
+      detail: `tab=${existing.id}`,
+    });
+  } else {
+    await chrome.tabs.create({url: `${state.origin}/joulina`, active: true});
+    await diagnostic("google_completion_created_tab", {origin: state.origin});
+  }
 }
 
 async function waitForTabOrigin(tabId, origin, correlationId) {

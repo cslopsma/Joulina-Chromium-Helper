@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.32
+
+- Reuse and activate the existing paired Home Assistant tab after Google completion instead of opening a duplicate page.
+- Record whether completion reused an existing tab or created a fallback tab.
+
 ## 1.2.31
 
 - Snapshot existing Google OAuth-cookie fingerprints before EmbeddedSetup starts.
