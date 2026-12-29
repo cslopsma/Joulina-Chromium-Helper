@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.6
+
+- Execute a consumer-declared cookie ready URL prefix before advancing a generic browser flow.
+- Keep login completion-page selection owned by the consuming product, not by Bridge.
+
 ## 1.3.5
 
 - Keep declarative browser flows progressing through a lightweight in-page observer while alarms and tab navigation events are idle.
