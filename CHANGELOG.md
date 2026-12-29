@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.10
+
+- Bump the Bridge runtime module version so Core deterministically reloads the plugin-log source contract.
+- Keep browser-to-Bridge-to-Core log routing generic and avoid adding a Core-specific plugin endpoint.
+
 ## 1.3.9
 
 - Mark synchronized browser plugin diagnostics with `joulina_chromium_bridge.plugin` so Core's generic log view keeps them distinct from Bridge runtime events.
