@@ -1,7 +1,8 @@
 importScripts("uuid.js");
 
-const GOOGLE_OAUTH_ALARM = "joulina-google-oauth-check";
+const BROWSER_FLOW_ALARM = "joulina-browser-flow-check";
 const PLUGIN_SYNC_PATH = "/api/joulina_app_store/runtime/joulina_chromium_bridge/bridge/pair";
+const FLOW_SCHEMA = "joulina.browser-flow/v1";
 
 async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
@@ -40,15 +41,110 @@ async function getState() {
   return (await chrome.storage.session.get("joulinaState")).joulinaState || null;
 }
 
-async function oauthCookieFingerprints() {
-  const cookies = await chrome.cookies.getAll({name: "oauth_token"}).catch(() => []);
-  const fingerprints = [];
-  for (const cookie of cookies) {
-    if (!cookie?.value || !String(cookie.domain || "").endsWith("google.com")) continue;
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cookie.value));
-    fingerprints.push([...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""));
+async function fingerprint(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function hostMatches(host, suffix) {
+  const normalized = String(host || "").replace(/^\./, "").toLowerCase();
+  const expected = String(suffix || "").replace(/^\./, "").toLowerCase();
+  return normalized === expected || normalized.endsWith(`.${expected}`);
+}
+
+function cookieUrl(cookie) {
+  const host = String(cookie.domain || "").replace(/^\./, "");
+  return `${cookie.secure ? "https:" : "http:"}//${host}${cookie.path || "/"}`;
+}
+
+function normalizeFlow(rawFlow) {
+  if (rawFlow?.schema !== FLOW_SCHEMA) throw new Error("Niet-ondersteund browserflow-schema");
+  return rawFlow;
+}
+
+function validateFlow(rawFlow, origin) {
+  const flow = normalizeFlow(rawFlow);
+  if (!flow.id || !/^[a-z0-9_-]{1,64}$/i.test(flow.id)) throw new Error("Ongeldig browserverloop-id");
+  const startUrl = new URL(flow.start_url);
+  if (startUrl.protocol !== "https:") throw new Error("Browserflow vereist HTTPS");
+  const cookie = flow.cookie_policy;
+  if (!cookie || !/^[A-Za-z0-9_.-]{1,128}$/.test(cookie.name || "")) throw new Error("Ongeldige cookiepolicy");
+  if (typeof cookie.clear_existing !== "boolean" || typeof cookie.ignore_existing !== "boolean") {
+    throw new Error("Ongeldige cookievlaggen");
   }
-  return [...new Set(fingerprints)];
+  const captureKey = cookie.capture_as;
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(captureKey || "") || ["action", "token"].includes(captureKey)) {
+    throw new Error("Ongeldige cookiecapturenaam");
+  }
+  if (!Array.isArray(cookie.domains) || !cookie.domains.length || cookie.domains.length > 8) {
+    throw new Error("Cookiepolicy vereist domeinen");
+  }
+  if (!cookie.domains.every((suffix) => /^[a-z0-9.-]+$/i.test(String(suffix)))) throw new Error("Ongeldig cookiedomein");
+  if (!Array.isArray(cookie.urls) || !cookie.urls.length || cookie.urls.length > 8) throw new Error("Cookiepolicy vereist URL's");
+  cookie.urls.forEach((value) => {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || !cookie.domains.some((suffix) => hostMatches(url.hostname, suffix))) {
+      throw new Error("Cookiepolicy-URL valt buiten toegestane domeinen");
+    }
+  });
+  const continueSpec = flow.continue_on_cookie;
+  if (!continueSpec || !["prepare_url", "url"].includes(continueSpec.type)) throw new Error("Ongeldige cookievervolgstap");
+  if (continueSpec.type === "prepare_url" && !/^[A-Za-z0-9_]{1,64}$/.test(continueSpec.field || "")) {
+    throw new Error("Ongeldig prepareveld");
+  }
+  if (continueSpec.type === "url") {
+    const target = new URL(continueSpec.url);
+    if (target.protocol !== "https:") throw new Error("Vervolg-URL vereist HTTPS");
+  }
+  const capture = flow.capture;
+  if (capture) {
+    if (capture.type !== "window_method") throw new Error("Niet-ondersteunde browsercapture");
+    if (!/^https:\/\//.test(capture.url_prefix || "")) throw new Error("Capture vereist een HTTPS-prefix");
+    if (capture.object_path?.length > 160 || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(capture.object_path || "")) throw new Error("Ongeldig capture-objectpad");
+    if (!/^[A-Za-z_$][\w$]*$/.test(capture.method || "")) throw new Error("Ongeldige capturemethode");
+    if (!Number.isInteger(capture.argument_index) || capture.argument_index < 0 || capture.argument_index > 8) throw new Error("Ongeldige captureargumentindex");
+    if (capture.serialize !== undefined && capture.serialize !== "json") throw new Error("Ongeldige captureserialisatie");
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(capture.capture_as || "") || ["action", "token", captureKey].includes(capture.capture_as)) throw new Error("Ongeldige capturenaam");
+  }
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(flow.completion?.callback_action || "complete")) throw new Error("Ongeldige completionactie");
+  const returnUrl = new URL(flow.completion?.return_path || "/joulina", origin);
+  if (returnUrl.origin !== origin) throw new Error("Ongeldig lokaal terugkeerpad");
+  return flow;
+}
+
+async function getMatchingCookies(policy) {
+  const found = [];
+  for (const url of policy.urls || []) {
+    const cookies = await chrome.cookies.getAll({url, name: policy.name}).catch(() => []);
+    found.push(...cookies);
+  }
+  const deduplicated = new Map();
+  for (const cookie of found) {
+    if (!cookie?.value || !policy.domains.some((suffix) => hostMatches(cookie.domain, suffix))) continue;
+    deduplicated.set(`${cookie.domain}|${cookie.path}|${cookie.storeId}|${cookie.value}`, cookie);
+  }
+  return [...deduplicated.values()];
+}
+
+async function prepareCookiePolicy(policy) {
+  const cookies = await getMatchingCookies(policy);
+  const baselines = [];
+  let removed = 0;
+  for (const cookie of cookies) {
+    const valueFingerprint = await fingerprint(cookie.value);
+    if (!policy.clear_existing) {
+      baselines.push(valueFingerprint);
+      continue;
+    }
+    const details = await chrome.cookies.remove({
+      url: cookieUrl(cookie),
+      name: cookie.name,
+      storeId: cookie.storeId,
+    }).catch(() => null);
+    if (details) removed += 1;
+    else baselines.push(valueFingerprint);
+  }
+  return {baselines: [...new Set(baselines)], removed};
 }
 
 async function postHandoff(origin, callbackPath, payload) {
@@ -146,158 +242,251 @@ async function postHandoff(origin, callbackPath, payload) {
 }
 
 function validateSessionRequest(request) {
-  if (!request || request.capability !== "browser_bridge" || request.version !== "1.0") {
+  if (!request || request.capability !== "browser_bridge" || !["1.0", "1.1"].includes(request.version)) {
     throw new Error("Ongeldig browserverzoek");
   }
   const origin = new URL(request.origin).origin;
-  if (!["http:", "https:"].includes(new URL(origin).protocol)) {
-    throw new Error("Ongeldige Home Assistant-origin");
-  }
-  if (!String(request.callback_path || "").startsWith("/api/")) {
-    throw new Error("Ongeldig callback-pad");
-  }
+  if (!["http:", "https:"].includes(new URL(origin).protocol)) throw new Error("Ongeldige Home Assistant-origin");
+  if (!String(request.callback_path || "").startsWith("/api/")) throw new Error("Ongeldig callback-pad");
   if (!request.token) throw new Error("Ontbrekende eenmalige code");
-  if (!request.flow?.start_url) throw new Error("Ontbrekende browserstart-URL");
-  const startUrl = new URL(request.flow.start_url);
-  if (startUrl.protocol !== "https:") throw new Error("Browserverzoek vereist HTTPS");
-  if (request.flow.return_path) {
-    const returnUrl = new URL(request.flow.return_path, origin);
-    if (returnUrl.origin !== origin || returnUrl.pathname !== "/joulina") {
-      throw new Error("Ongeldig lokaal terugkeerpad");
-    }
-  }
-  return {...request, origin};
+  return {...request, origin, flow: validateFlow(request.flow, origin)};
+}
+
+function flowPermissionOrigins(flow) {
+  const values = [flow.start_url, ...(flow.cookie_policy.urls || [])];
+  if (flow.continue_on_cookie?.type === "url") values.push(flow.continue_on_cookie.url);
+  if (flow.capture?.url_prefix) values.push(flow.capture.url_prefix);
+  return [...new Set(values.map((value) => `${new URL(value).origin}/*`))];
 }
 
 async function startPairing(request, homeAssistantTabId = null) {
   const sessionRequest = validateSessionRequest(request);
   const {origin, callback_path: callbackPath, token, flow} = sessionRequest;
-  await setState({origin, callbackPath, token, flow, status: "preparing", message: "Koppelcode valideren…"});
+  const requiredOrigins = flowPermissionOrigins(flow);
+  const missingOrigins = [];
+  for (const requiredOrigin of requiredOrigins) {
+    if (!await chrome.permissions.contains({origins: [requiredOrigin]})) missingOrigins.push(requiredOrigin);
+  }
+  if (missingOrigins.length) {
+    await chrome.storage.local.set({pendingFlowPermissions: {
+      flowId: flow.id,
+      origins: missingOrigins,
+      requestedAt: Date.now(),
+    }});
+    await diagnostic("browser_flow_permission_required", {origin, detail: `flow=${flow.id} origins=${missingOrigins.length}`});
+    return {
+      ok: false,
+      permissionRequired: true,
+      requiredOrigins: missingOrigins,
+      error: "Open de Chromium Bridge-plugin en sta de gevraagde browsertoegang toe.",
+    };
+  }
+  await chrome.storage.local.remove("pendingFlowPermissions");
+  await setState({origin, callbackPath, token, flow, status: "preparing"});
   const prepared = await postHandoff(origin, callbackPath, {action: "prepare", token});
-  const oauthCookieBaselines = await oauthCookieFingerprints();
+  const cookieState = await prepareCookiePolicy(flow.cookie_policy);
   const tab = await chrome.tabs.create({url: flow.start_url});
   await setState({
     origin,
     callbackPath,
     token,
     flow,
-    status: "login",
+    prepared,
+    captures: {},
+    status: "waiting_cookie",
     message: flow.login_message || "Rond de browserverbinding af",
     embeddedTabId: tab.id,
     homeAssistantTabId,
-    unlockUrl: prepared.unlock_url,
-    oauthCookieBaselines,
+    cookieBaselines: cookieState.baselines,
+    captureNonce: joulinaUuid(),
   });
-  await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
-  await chrome.alarms.create(GOOGLE_OAUTH_ALARM, {periodInMinutes: 0.5});
-  await diagnostic("google_login_tab_opened", {
+  await chrome.alarms.clear(BROWSER_FLOW_ALARM);
+  await chrome.alarms.create(BROWSER_FLOW_ALARM, {periodInMinutes: 0.5});
+  await diagnostic("browser_flow_started", {
     origin,
-    detail: `tab=${tab.id} url=${flow.start_url}`,
+    detail: `flow=${flow.id} tab=${tab.id} removedCookies=${cookieState.removed}`,
   });
   return {ok: true};
 }
 
-async function checkOAuth(tabId) {
+async function advanceAfterCookie(state) {
+  const next = state.flow.continue_on_cookie;
+  let url = next.type === "url" ? next.url : state.prepared?.[next.field];
+  if (!url || typeof url !== "string") throw new Error("Flow-vervolg-URL ontbreekt");
+  url = new URL(url).href;
+  const allowedOrigins = flowPermissionOrigins(state.flow).map((pattern) => new URL(pattern).origin);
+  if (!allowedOrigins.includes(new URL(url).origin)) throw new Error("Vervolg-URL valt buiten de gedeclareerde flow-hosts");
+  const captureState = state.flow.capture
+    ? {...state, status: "waiting_capture"}
+    : state;
+  await setState(captureState);
+  await chrome.tabs.update(state.embeddedTabId, {url});
+  if (!state.flow.capture) await completeFlow(state.embeddedTabId);
+}
+
+async function checkCookie(tabId) {
   const state = await getState();
-  if (!state || state.status !== "login" || state.embeddedTabId !== tabId) return;
-  const cookieUrls = [
-    "https://accounts.google.com/",
-    "https://www.google.com/",
-  ];
-  const candidates = [];
-  for (const url of cookieUrls) {
-    const cookie = await chrome.cookies.get({url, name: "oauth_token"}).catch(() => null);
-    if (cookie) candidates.push(cookie);
-  }
-  const matches = await chrome.cookies.getAll({name: "oauth_token"}).catch(() => []);
-  const cookies = [...candidates, ...matches].filter(
-    (item) => item?.value && String(item.domain || "").endsWith("google.com")
-  );
-  const baselines = new Set(state.oauthCookieBaselines || []);
+  if (!state || state.status !== "waiting_cookie" || state.embeddedTabId !== tabId) return;
+  const cookies = await getMatchingCookies(state.flow.cookie_policy);
+  const baselines = new Set(state.cookieBaselines || []);
   let cookie = null;
   for (const candidate of cookies) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(candidate.value));
-    const fingerprint = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    if (!baselines.has(fingerprint)) {
+    const valueFingerprint = await fingerprint(candidate.value);
+    if (!state.flow.cookie_policy.ignore_existing || !baselines.has(valueFingerprint)) {
       cookie = candidate;
       break;
     }
   }
   if (!cookie?.value) {
-    if (cookies.length && !state.staleOauthCookieNotified) {
-      await setState({...state, staleOauthCookieNotified: true});
-      await diagnostic("google_oauth_cookie_ignored_stale", {
+    if (cookies.length && !state.staleCookieNotified) {
+      await setState({...state, staleCookieNotified: true});
+      await diagnostic("browser_flow_cookie_ignored", {
         origin: state.origin,
-        detail: `tab=${tabId} candidates=${cookies.length}`,
+        detail: `flow=${state.flow.id} tab=${tabId} candidates=${cookies.length}`,
       });
     }
     return;
   }
-  await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
-  await diagnostic("google_oauth_cookie_detected", {origin: state.origin, detail: `tab=${tabId}`});
-  await setState({...state, status: "unlock", oauthToken: cookie.value, message: "Google-keyherstel openen…"});
-  await chrome.tabs.update(tabId, {url: state.unlockUrl});
+  const captureKey = state.flow.cookie_policy.capture_as || "auth_cookie";
+  await setState({...state, captures: {...state.captures, [captureKey]: cookie.value}});
+  await diagnostic("browser_flow_cookie_captured", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
+  const updated = await getState();
+  await advanceAfterCookie(updated);
 }
 
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name !== GOOGLE_OAUTH_ALARM) return;
-  getState().then(async (state) => {
-    if (state?.status !== "login" || !Number.isInteger(state.embeddedTabId)) {
-      await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
-      return;
-    }
-    await diagnostic("google_oauth_alarm_check", {detail: `tab=${state.embeddedTabId}`});
-    await checkOAuth(state.embeddedTabId);
+function captureUrlMatches(url, capture) {
+  return String(url || "").startsWith(capture.url_prefix);
+}
+
+async function installCaptureBridge(tabId, state) {
+  const capture = state.flow.capture;
+  if (!capture || state.status !== "waiting_capture") return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || !captureUrlMatches(tab.url, capture)) return;
+  const nonce = state.captureNonce;
+  await chrome.scripting.executeScript({
+    target: {tabId},
+    world: "ISOLATED",
+    func: (flowNonce) => {
+      const eventName = `joulina-browser-capture-${flowNonce}`;
+      if (window[eventName]) return;
+      window[eventName] = true;
+      window.addEventListener(eventName, (event) => {
+        chrome.runtime.sendMessage({
+          type: "browser-capture",
+          nonce: flowNonce,
+          value: event.detail,
+        }).catch(() => {});
+      });
+    },
+    args: [nonce],
+  }).catch(() => {});
+  await chrome.scripting.executeScript({
+    target: {tabId},
+    world: "MAIN",
+    func: (flowId, flowNonce, spec) => {
+      const eventName = `joulina-browser-capture-${flowNonce}`;
+      if (window[eventName]) return;
+      window[eventName] = true;
+      const notify = (value) => window.dispatchEvent(new CustomEvent(eventName, {detail: value}));
+      const patch = () => {
+        let object = window;
+        for (const part of spec.object_path.split(".")) {
+          object = object?.[part];
+        }
+        if (object && typeof object[spec.method] !== "undefined" && !object[spec.method].__joulinaPatched) {
+          const original = object[spec.method];
+          const patched = function(...args) {
+            notify(args[spec.argument_index]);
+            if (typeof original === "function") return original.apply(this, args);
+          };
+          patched.__joulinaPatched = true;
+          object[spec.method] = patched;
+          return true;
+        }
+        return false;
+      };
+      if (!patch() && spec.create_missing_object) {
+        const parts = spec.object_path.split(".");
+        let object = window;
+        for (const part of parts) object = object[part] ||= {};
+        const stub = (...args) => notify(args[spec.argument_index]);
+        stub.__joulinaPatched = true;
+        object[spec.method] = stub;
+      }
+      window.setInterval(patch, 50);
+      window.dispatchEvent(new CustomEvent(eventName + "-ready", {detail: {flowId}}));
+    },
+    args: [state.flow.id, nonce, capture],
   }).catch(async (error) => {
-    await diagnostic("google_oauth_alarm_failed", {level: "error", error: error.message});
+    await diagnostic("browser_flow_capture_injection_failed", {origin: state.origin, level: "warn", error: error.message});
   });
-});
+}
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status !== "complete" || !String(tab.url || "").startsWith("https://accounts.google.com/")) return;
-  checkOAuth(tabId).catch(async (error) => {
-    await setState({status: "error", message: error.message});
-  });
-});
-
-chrome.cookies.onChanged.addListener((change) => {
-  if (change.removed || change.cookie.name !== "oauth_token" || !String(change.cookie.domain).endsWith("google.com")) return;
-  getState().then((state) => {
-    if (state?.status === "login" && Number.isInteger(state.embeddedTabId)) {
-      return checkOAuth(state.embeddedTabId);
-    }
-  }).catch(async (error) => {
-    await setState({status: "error", message: error.message});
-  });
-});
-
-async function completePairing(tabId, vaultKeys) {
+async function completeFlow(tabId) {
   const state = await getState();
-  if (!state || state.status !== "unlock" || state.embeddedTabId !== tabId) return;
-  await setState({...state, status: "completing", message: "Accountgegevens intern verwerken…"});
-  await diagnostic("google_vault_completion_started", {origin: state.origin, detail: `tab=${tabId}`});
-  const result = await postHandoff(state.origin, state.callbackPath, {
-    action: "complete",
-    token: state.token,
-    oauth_token: state.oauthToken,
-    vault_keys: typeof vaultKeys === "string" ? vaultKeys : JSON.stringify(vaultKeys),
-  });
-  await diagnostic("google_vault_completion_accepted", {origin: state.origin, detail: `tab=${tabId}`});
-  await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
+  if (!state || state.embeddedTabId !== tabId || !["waiting_cookie", "waiting_capture"].includes(state.status)) return;
+  await setState({...state, status: "completing"});
+  await diagnostic("browser_flow_completion_started", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
+  const completion = state.flow.completion || {};
+  const payload = {action: completion.callback_action || "complete", token: state.token, ...state.captures};
+  const result = await postHandoff(state.origin, state.callbackPath, payload);
+  await diagnostic("browser_flow_completion_accepted", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
+  await chrome.alarms.clear(BROWSER_FLOW_ALARM);
   await chrome.tabs.remove(tabId).catch(() => {});
-  await setState({status: "completed", message: "Google-account verbonden", account: result.account});
-  const returnUrl = new URL(state.flow?.return_path || "/joulina", state.origin).href;
+  await setState({status: "completed", message: "Browserflow voltooid", account: result.account});
+  const returnUrl = new URL(completion.return_path || "/joulina", state.origin).href;
   const originalTab = Number.isInteger(state.homeAssistantTabId)
     ? await chrome.tabs.get(state.homeAssistantTabId).catch(() => null)
     : null;
   if (originalTab?.id && new URL(originalTab.url || state.origin).origin === state.origin) {
     await chrome.tabs.update(originalTab.id, {url: returnUrl, active: true});
-    await diagnostic("google_completion_reused_tab", {origin: state.origin, detail: `tab=${originalTab.id}`});
+    await diagnostic("browser_flow_returned_to_tab", {origin: state.origin, detail: `flow=${state.flow.id} tab=${originalTab.id}`});
     return;
   }
   await chrome.tabs.create({url: returnUrl, active: true});
-  await diagnostic("google_completion_created_tab", {origin: state.origin});
+  await diagnostic("browser_flow_returned_new_tab", {origin: state.origin, detail: `flow=${state.flow.id}`});
 }
+
+async function checkActiveFlow(tabId) {
+  const state = await getState();
+  if (!state || state.embeddedTabId !== tabId) return;
+  if (state.status === "waiting_cookie") await checkCookie(tabId);
+  else if (state.status === "waiting_capture") await installCaptureBridge(tabId, state);
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== BROWSER_FLOW_ALARM) return;
+  getState().then(async (state) => {
+    if (!state || !["waiting_cookie", "waiting_capture"].includes(state.status) || !Number.isInteger(state.embeddedTabId)) {
+      await chrome.alarms.clear(BROWSER_FLOW_ALARM);
+      return;
+    }
+    await diagnostic("browser_flow_poll", {detail: `flow=${state.flow.id} tab=${state.embeddedTabId}`});
+    await checkActiveFlow(state.embeddedTabId);
+  }).catch(async (error) => {
+    await diagnostic("browser_flow_poll_failed", {level: "error", error: error.message});
+  });
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (!["loading", "complete"].includes(changeInfo.status)) return;
+  checkActiveFlow(tabId).catch(async (error) => {
+    await setState({status: "error", message: error.message});
+  });
+});
+
+chrome.cookies.onChanged.addListener((change) => {
+  if (change.removed) return;
+  getState().then((state) => {
+    if (state?.status === "waiting_cookie" && Number.isInteger(state.embeddedTabId)
+        && change.cookie.name === state.flow.cookie_policy.name) {
+      return checkCookie(state.embeddedTabId);
+    }
+  }).catch(async (error) => {
+    await setState({status: "error", message: error.message});
+  });
+});
 
 async function waitForTabOrigin(tabId, origin, correlationId) {
   const deadline = Date.now() + 15000;
@@ -514,15 +703,13 @@ async function checkForUpdate(_sender, action = "check") {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const state = await getState();
   if (state?.embeddedTabId === tabId && state.status !== "completed") {
-    await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
+    await chrome.alarms.clear(BROWSER_FLOW_ALARM);
     await chrome.storage.session.remove("joulinaState");
   }
 });
 
 chrome.runtime.onInstalled.addListener(() => diagnostic("extension_installed_or_updated"));
 chrome.runtime.onStartup.addListener(() => diagnostic("extension_started"));
-
-let lastAccountsPage = "";
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "register-home-assistant") {
@@ -636,6 +823,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.storage.local.set({joulinaDiagnostics: []}).then(() => sendResponse({ok: true}));
     return true;
   }
+  if (message?.type === "pending-flow-permissions") {
+    chrome.storage.local.get("pendingFlowPermissions", ({pendingFlowPermissions = null}) => {
+      sendResponse({ok: true, pending: pendingFlowPermissions});
+    });
+    return true;
+  }
+  if (message?.type === "clear-pending-flow-permissions") {
+    chrome.storage.local.remove("pendingFlowPermissions").then(() => sendResponse({ok: true}));
+    return true;
+  }
   if (message?.type === "bridge-status") {
     (async () => {
       const {haOrigin, haPairingId} = await chrome.storage.local.get(["haOrigin", "haPairingId"]);
@@ -702,38 +899,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }));
     return true;
   }
-  if (message?.type === "accounts-page" && sender.tab?.id) {
-    const pageStatus = `${message.url || ""}|${message.readyState || "unknown"}`;
-    if (pageStatus !== lastAccountsPage) {
-      lastAccountsPage = pageStatus;
-      diagnostic("google_login_page_observed", {
-        detail: `tab=${sender.tab.id} readyState=${message.readyState || "unknown"} url=${message.url || ""}`,
+  if (message?.type === "browser-capture" && sender.tab?.id) {
+    (async () => {
+      const state = await getState();
+      if (!state || state.status !== "waiting_capture" || state.embeddedTabId !== sender.tab.id) return;
+      if (!message.nonce || message.nonce !== state.captureNonce) return;
+      const capture = state.flow.capture;
+      let value = message.value;
+      if (capture.serialize === "json" && typeof value !== "string") value = JSON.stringify(value);
+      if (value === undefined || value === null) return;
+      await setState({...state, captures: {...state.captures, [capture.capture_as]: value}});
+      await diagnostic("browser_flow_capture_received", {
+        origin: state.origin,
+        detail: `flow=${state.flow.id} tab=${sender.tab.id} key=${capture.capture_as}`,
       });
-    }
-    checkOAuth(sender.tab.id).catch(async (error) => {
+      await completeFlow(sender.tab.id);
+    })().catch(async (error) => {
+      await diagnostic("browser_flow_completion_failed", {level: "error", error: error.message});
       await setState({status: "error", message: error.message});
     });
     return;
-  }
-  if (message?.type === "vault-event" && sender.tab?.id) {
-    const allowed = new Set(["vault_page_loaded", "vault_hook_ready", "vault_keys_captured", "vault_closed"]);
-    if (allowed.has(message.event)) {
-      diagnostic(`google_${message.event}`, {
-        detail: message.event === "vault_keys_captured"
-          ? `tab=${sender.tab.id} hasValue=${Boolean(message.detail?.hasValue)}`
-          : `tab=${sender.tab.id}`,
-      });
-    }
-    return;
-  }
-  if (message?.type === "vault-keys" && sender.tab?.id) {
-    completePairing(sender.tab.id, message.vaultKeys).catch(async (error) => {
-      await diagnostic("google_vault_completion_failed", {
-        level: "error",
-        error: error.message,
-        detail: `tab=${sender.tab.id}`,
-      });
-      await setState({status: "error", message: error.message});
-    });
   }
 });

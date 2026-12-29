@@ -50,33 +50,34 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'world: "MAIN"' in background
     assert 'new XMLHttpRequest()' in background
     assert 'transport: "xhr"' in background
-    assert 'chrome.cookies.getAll({name: "oauth_token"})' in background
-    assert 'oauthCookieFingerprints' in background
-    assert 'oauthCookieBaselines' in background
-    assert 'google_oauth_cookie_ignored_stale' in background
+    assert 'joulina.browser-flow/v1' in background
+    assert 'validateFlow' in background
+    assert 'prepareCookiePolicy' in background
+    assert 'policy.clear_existing' in background
+    assert 'policy.ignore_existing' in background
+    assert 'getMatchingCookies' in background
+    assert 'chrome.cookies.remove' in background
+    assert 'browser_flow_cookie_captured' in background
     assert 'chrome.tabs.onUpdated.addListener' in background
     assert 'chrome.cookies.onChanged.addListener' in background
     assert 'chrome.alarms.onAlarm.addListener' in background
     assert 'periodInMinutes: 0.5' in background
-    assert 'google_oauth_alarm_check' in background
-    assert 'google_oauth_cookie_detected' in background
-    assert 'google_login_tab_opened' in background
-    assert 'google_login_page_observed' in background
-    assert 'google_vault_completion_started' in background
-    assert 'google_vault_completion_accepted' in background
-    assert 'google_vault_completion_failed' in background
-    assert 'state.flow?.return_path || "/joulina"' in background
+    assert 'browser_flow_poll' in background
+    assert 'installCaptureBridge' in background
+    assert 'world: "ISOLATED"' in background
+    assert 'world: "MAIN"' in background
+    assert 'captureNonce' in background
+    assert 'browser_flow_completion_started' in background
+    assert 'browser_flow_completion_accepted' in background
+    assert 'browser_flow_completion_failed' in background
+    assert 'completion.return_path || "/joulina"' in background
     assert 'homeAssistantTabId' in background
     assert 'chrome.tabs.update(originalTab.id, {url: returnUrl, active: true})' in background
-    assert 'google_completion_reused_tab' in background
-    assert 'message?.type === "vault-event"' in background
-    security_main = (Path(__file__).parents[1] / 'security-main.js').read_text(encoding='utf-8')
-    assert 'setInterval(patch, 50)' in security_main
-    assert '120000' not in security_main
-    assert 'vault_keys_captured' in security_main
-    assert 'vault_closed' in security_main
-    assert 'EncryptionUnlockAndroid' in security_main
-    assert '/v3/signin/challenge/' not in security_main
+    assert 'browser_flow_returned_to_tab' in background
+    assert 'message?.type === "browser-capture"' in background
+    assert 'google' not in background.lower()
+    assert 'oauth_token' not in background
+    assert 'vault_keys' not in background
     assert 'haPairingId: result.pairing_id' in background
     assert 'message?.type === "bridge-status"' in background
     assert 'chrome.runtime.sendMessage' in popup
@@ -125,12 +126,18 @@ def test_paired_plugin_sync_supports_update_search_and_verified_download() -> No
     assert 'sha256' in (root / 'custom_components/joulina_chromium_bridge/joulina_modules/bridge/main.py').read_text(encoding='utf-8')
 
 
-def test_unlock_scripts_match_google_challenge_redirects() -> None:
-    manifest = (Path(__file__).parents[1] / "manifest.json").read_text(encoding="utf-8")
+def test_extension_uses_runtime_capture_instead_of_static_product_scripts() -> None:
+    root = Path(__file__).parents[1]
+    manifest = (root / "manifest.json").read_text(encoding="utf-8")
+    builder = (root / "scripts" / "build_release.py").read_text(encoding="utf-8")
 
-    assert manifest.count('"matches": ["https://accounts.google.com/*"]') == 3
-    assert 'security-main.js' in manifest
-    assert 'security-isolated.js' in manifest
+    assert '"content_scripts"' not in manifest
+    assert 'security-main.js' not in manifest
+    assert 'security-isolated.js' not in manifest
+    assert '"accounts.js"' not in builder
+    assert '"security-main.js"' not in builder
+    assert '"security-isolated.js"' not in builder
+    assert 'executeScript' in (root / "background.js").read_text(encoding="utf-8")
 
 
 def test_popup_and_pairing_page_show_the_runtime_plugin_version() -> None:
@@ -148,11 +155,15 @@ def test_popup_and_pairing_page_show_the_runtime_plugin_version() -> None:
     assert 'live.updateAvailable' in connect_js
 
 
-def test_extension_google_cookie_scope_is_explicit() -> None:
-    manifest = (Path(__file__).parents[1] / "manifest.json").read_text(encoding="utf-8")
+def test_extension_cookie_access_is_permission_bounded() -> None:
+    root = Path(__file__).parents[1]
+    manifest = (root / "manifest.json").read_text(encoding="utf-8")
+    background = (root / "background.js").read_text(encoding="utf-8")
 
-    assert '"https://*.google.com/*"' in manifest
     assert '"cookies"' in manifest
+    assert '"optional_host_permissions"' in manifest
+    assert 'hostMatches(cookie.domain, suffix)' in background
+    assert 'cookie.domains.some((suffix) => hostMatches(url.hostname, suffix))' in background
 
 
 def test_uuid_generation_supports_contexts_without_random_uuid() -> None:
@@ -182,7 +193,13 @@ def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
     assert 'chrome.tabs.create' in popup
     assert 'open-connect' in popup
     assert 'chrome.runtime.getURL("connect.html")' in popup
-    assert 'chrome.permissions.request' not in popup
+    assert 'pending-flow-permissions' in popup
+    assert 'grant-flow-permissions' in html
+    assert 'chrome.permissions.request({origins})' in popup
+    permission_handler = popup[
+        popup.index('grantFlowPermissions.addEventListener'):popup.index('async function checkPairingStatus')
+    ]
+    assert 'haOriginDraft' not in permission_handler
     connect_js = (Path(__file__).parents[1] / "connect.js").read_text(encoding="utf-8")
     assert 'chrome.permissions.request' in connect_js
     assert 'register-home-assistant' in connect_js

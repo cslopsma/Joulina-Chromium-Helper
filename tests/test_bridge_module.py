@@ -118,7 +118,7 @@ def test_plugin_diagnostics_require_pairing_and_redact_secrets() -> None:
         "origin": "http://ha",
         "extension_version": "1.2.27",
         "events": [{
-            "event": "google_oauth_alarm_check",
+            "event": "browser_flow_poll",
             "correlationId": "test-event",
             "detail": "token=abcdefghijklmnopqrstuvwxyz123456",
             "error": "cookie=abcdefghijklmnopqrstuvwxyz123456",
@@ -172,12 +172,22 @@ def test_plugin_sync_returns_matching_package_and_binds_origin(tmp_path, monkeyp
 def test_bridge_approves_capability_browser_session() -> None:
     request = {
         "capability": "browser_bridge",
-        "version": "1.0",
-        "token": "tracking-session",
-        "callback_path": "/api/joulina_tracking/google_auth_handoff",
+        "version": "1.1",
+        "token": "product-session",
+        "callback_path": "/api/product/auth_handoff",
         "flow": {
-            "id": "google_auth",
-            "start_url": "https://accounts.google.com/EmbeddedSetup",
+            "schema": "joulina.browser-flow/v1",
+            "id": "custom_auth",
+            "start_url": "https://auth.example.com/start",
+            "cookie_policy": {
+                "name": "auth_session",
+                "domains": ["example.com"],
+                "urls": ["https://auth.example.com/"],
+                "clear_existing": True,
+                "capture_as": "auth_cookie",
+            },
+            "continue_on_cookie": {"type": "url", "url": "https://auth.example.com/complete"},
+            "completion": {"callback_action": "complete", "return_path": "/product"},
         },
     }
 

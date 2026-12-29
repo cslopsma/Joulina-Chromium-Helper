@@ -13,6 +13,18 @@ After installing the add-on in Joulina, open its own panel. From that panel, dow
 
 The bridge advertises `browser_bridge` in `joulina-app.json` and exposes `joulina_chromium_bridge.start_browser_session`. Tracking requests Google sessions through Joulina Core's capability router; Core verifies the consumer permission before Bridge approves the request. No app imports another app's source code.
 
+## Declarative browser flows
+
+The browser plugin is a generic executor for `joulina.browser-flow/v1`; it is not owned by any one authentication product. A consumer describes the complete bounded flow in its one-time `browser_request`:
+
+- `start_url` and the user-facing login message;
+- `cookie_policy` with an exact cookie name, allowed domain suffixes/URLs, `ignore_existing`, optional `clear_existing`, and the callback field name;
+- `continue_on_cookie` as a trusted prepare-response field or a fixed HTTPS URL;
+- optional `capture.window_method` metadata: URL prefix, `window` object path, method name, argument index, serialization, and callback field name;
+- `completion.callback_action` and a same-origin `return_path`.
+
+The plugin validates the schema and host scopes, removes only cookies explicitly matched by the active flow, injects no app-supplied JavaScript, and reports only redacted `browser_flow_*` diagnostics. A product-specific URL, cookie, method, callback mapping, or return route can therefore change without changing the plugin. A request for a not-yet-authorized host is stored as a bounded pending request and requires the user to approve it once in the extension popup. New executable primitives, permissions, or flow-schema behavior still require a Bridge release.
+
 ## Production install and updates
 
 The extension must be published in the Chrome Web Store. Once installed, Chrome and Edge can update it automatically. The helper also supports a throttled `runtime.requestUpdateCheck()` request from the exact Home Assistant origin when a Joulina page is opened.

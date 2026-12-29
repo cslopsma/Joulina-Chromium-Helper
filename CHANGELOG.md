@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Replace the Google-specific browser extension flow with the versioned `joulina.browser-flow/v1` declarative executor.
+- Let consumers define cookie cleanup, continuation, window-method capture, callback mapping, and same-origin return behavior.
+- Support explicit popup approval for newly required host permissions without embedding consumer JavaScript.
+
 ## 1.2.37
 
 - Return to the exact Home Assistant tab that started the browser flow after Google authentication completes.

@@ -8,6 +8,7 @@ const copyDiagnostics = document.querySelector("#copy-diagnostics");
 const clearDiagnostics = document.querySelector("#clear-diagnostics");
 const checkUpdate = document.querySelector("#check-update");
 const downloadUpdate = document.querySelector("#download-update");
+const grantFlowPermissions = document.querySelector("#grant-flow-permissions");
 const pluginVersion = document.querySelector("#plugin-version");
 pluginVersion.textContent = `v${chrome.runtime.getManifest().version}`;
 
@@ -41,6 +42,35 @@ function setStatus(message, kind = "") {
   status.textContent = message;
   status.className = kind;
 }
+
+async function refreshFlowPermissions() {
+  const result = await chrome.runtime.sendMessage({type: "pending-flow-permissions"}).catch(() => ({}));
+  const pending = result?.pending;
+  if (!pending?.origins?.length) {
+    grantFlowPermissions.hidden = true;
+    return null;
+  }
+  grantFlowPermissions.hidden = false;
+  grantFlowPermissions.dataset.origins = JSON.stringify(pending.origins);
+  grantFlowPermissions.textContent = `Toegang toestaan voor ${new URL(pending.origins[0]).hostname}`;
+  return pending;
+}
+
+grantFlowPermissions.addEventListener("click", async () => {
+  const origins = JSON.parse(grantFlowPermissions.dataset.origins || "[]");
+  grantFlowPermissions.disabled = true;
+  try {
+    const granted = await chrome.permissions.request({origins});
+    if (!granted) throw new Error("Browsertoegang is niet toegestaan.");
+    await chrome.runtime.sendMessage({type: "clear-pending-flow-permissions"});
+    setStatus("Browsertoegang toegestaan. Start de koppeling opnieuw in Joulina.", "ok");
+    grantFlowPermissions.hidden = true;
+  } catch (error) {
+    setStatus(error?.message || "Browsertoegang toestaan is mislukt.", "error");
+  } finally {
+    grantFlowPermissions.disabled = false;
+  }
+});
 
 async function checkPairingStatus() {
   checkUpdate.disabled = true;
@@ -77,6 +107,7 @@ chrome.storage.session.get(["haPairTokenDraft"], ({haPairTokenDraft}) => {
 originInput.addEventListener("input", () => chrome.storage.local.set({haOriginDraft: originInput.value.trim()}));
 pairTokenInput.addEventListener("input", () => chrome.storage.session.set({haPairTokenDraft: pairTokenInput.value.trim()}));
 checkPairingStatus();
+refreshFlowPermissions();
 
 async function verifyChecksum(bytes, expected) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);

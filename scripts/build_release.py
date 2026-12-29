@@ -18,10 +18,7 @@ PLUGIN_SOURCES = (
     "connect.js",
     "popup.html",
     "popup.js",
-    "accounts.js",
     "ha-bridge.js",
-    "security-main.js",
-    "security-isolated.js",
 )
 
 

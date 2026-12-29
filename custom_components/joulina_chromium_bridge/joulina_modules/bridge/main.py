@@ -186,7 +186,7 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
                 if not isinstance(raw, dict):
                     continue
                 event = str(raw.get("event") or "plugin_event")[:100]
-                if not event.startswith(("google_", "handoff_", "bridge_", "pairing_", "content_", "status_", "update_", "popup_", "extension_")):
+                if not event.startswith(("browser_flow_", "google_", "handoff_", "bridge_", "pairing_", "content_", "status_", "update_", "popup_", "extension_")):
                     continue
                 level = str(raw.get("level") or "info")
                 if level not in {"info", "warn", "error"}:
@@ -228,7 +228,7 @@ def handle(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(raw, dict):
                 continue
             event = str(raw.get("event") or "plugin_event")[:100]
-            if not event.startswith(("google_", "handoff_", "bridge_", "pairing_", "content_", "status_", "update_", "popup_", "extension_")):
+            if not event.startswith(("browser_flow_", "google_", "handoff_", "bridge_", "pairing_", "content_", "status_", "update_", "popup_", "extension_")):
                 continue
             level = str(raw.get("level") or "info")
             if level not in {"info", "warn", "error"}:

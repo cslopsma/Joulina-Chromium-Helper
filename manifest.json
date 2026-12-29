@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Joulina Chromium Bridge",
   "short_name": "Joulina Bridge",
-  "version": "1.2.37",
+  "version": "1.3.0",
   "minimum_chrome_version": "109",
   "description": "Approved browser bridge between Joulina and your own Home Assistant server.",
   "homepage_url": "https://github.com/cslopsma/Joulina-Chromium-Helper",
@@ -10,23 +10,5 @@
   "host_permissions": ["https://accounts.google.com/*", "https://*.google.com/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {"service_worker": "background.js"},
-  "action": {"default_popup": "popup.html"},
-  "content_scripts": [
-    {
-      "matches": ["https://accounts.google.com/*"],
-      "js": ["accounts.js"],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": ["https://accounts.google.com/*"],
-      "js": ["security-main.js"],
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": ["https://accounts.google.com/*"],
-      "js": ["security-isolated.js"],
-      "run_at": "document_start"
-    }
-  ]
+  "action": {"default_popup": "popup.html"}
 }
