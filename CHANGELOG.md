@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.27
+
+- Add a Manifest V3 alarm fallback that checks for the Google OAuth cookie every 30 seconds while login is active.
+- Record alarm checks and failures so a suspended or missed browser event cannot hide a stalled login flow.
+
 ## 1.2.26
 
 - Keep the Google security-key callback hook active beyond long PIN and 2FA waits.

@@ -1,5 +1,7 @@
 importScripts("uuid.js");
 
+const GOOGLE_OAUTH_ALARM = "joulina-google-oauth-check";
+
 async function setState(state) {
   await chrome.storage.session.set({joulinaState: state});
 }
@@ -165,6 +167,8 @@ async function startPairing(request) {
     embeddedTabId: tab.id,
     unlockUrl: prepared.unlock_url,
   });
+  await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
+  await chrome.alarms.create(GOOGLE_OAUTH_ALARM, {periodInMinutes: 0.5});
   await diagnostic("google_login_tab_opened", {
     origin,
     detail: `tab=${tab.id} url=${flow.start_url}`,
@@ -189,10 +193,25 @@ async function checkOAuth(tabId) {
     (item) => item?.value && String(item.domain || "").endsWith("google.com")
   );
   if (!cookie?.value) return;
+  await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
   await diagnostic("google_oauth_cookie_detected", {origin: state.origin, detail: `tab=${tabId}`});
   await setState({...state, status: "unlock", oauthToken: cookie.value, message: "Google-keyherstel openen…"});
   await chrome.tabs.update(tabId, {url: state.unlockUrl});
 }
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== GOOGLE_OAUTH_ALARM) return;
+  getState().then(async (state) => {
+    if (state?.status !== "login" || !Number.isInteger(state.embeddedTabId)) {
+      await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
+      return;
+    }
+    await diagnostic("google_oauth_alarm_check", {detail: `tab=${state.embeddedTabId}`});
+    await checkOAuth(state.embeddedTabId);
+  }).catch(async (error) => {
+    await diagnostic("google_oauth_alarm_failed", {level: "error", error: error.message});
+  });
+});
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== "complete" || !String(tab.url || "").startsWith("https://accounts.google.com/")) return;
@@ -224,6 +243,7 @@ async function completePairing(tabId, vaultKeys) {
     vault_keys: typeof vaultKeys === "string" ? vaultKeys : JSON.stringify(vaultKeys),
   });
   await diagnostic("google_vault_completion_accepted", {origin: state.origin, detail: `tab=${tabId}`});
+  await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
   await chrome.tabs.remove(tabId).catch(() => {});
   await setState({status: "completed", message: "Google-account verbonden", account: result.account});
   await chrome.tabs.create({url: `${state.origin}/joulina`});
@@ -379,6 +399,7 @@ async function checkForUpdate(sender, requestUpdate) {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const state = await getState();
   if (state?.embeddedTabId === tabId && state.status !== "completed") {
+    await chrome.alarms.clear(GOOGLE_OAUTH_ALARM);
     await chrome.storage.session.remove("joulinaState");
   }
 });

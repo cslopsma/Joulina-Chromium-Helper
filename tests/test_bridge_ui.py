@@ -53,6 +53,9 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'chrome.cookies.getAll({name: "oauth_token"})' in background
     assert 'chrome.tabs.onUpdated.addListener' in background
     assert 'chrome.cookies.onChanged.addListener' in background
+    assert 'chrome.alarms.onAlarm.addListener' in background
+    assert 'periodInMinutes: 0.5' in background
+    assert 'google_oauth_alarm_check' in background
     assert 'google_oauth_cookie_detected' in background
     assert 'google_login_tab_opened' in background
     assert 'google_login_page_observed' in background
