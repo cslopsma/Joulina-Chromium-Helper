@@ -130,6 +130,14 @@ def test_plugin_diagnostics_require_pairing_and_redact_secrets() -> None:
     assert event["source"] == "joulina_chromium_bridge.plugin"
     assert "[redacted]" in event["detail"]
     assert "[redacted]" in event["error"]
+
+    result = MODULE.handle("plugin_sync", {
+        "pairing_id": pairing["pairing_id"],
+        "origin": "http://ha",
+        "extension_version": "1.0.0",
+        "events": [{"event": "google_auth_legacy"}, {"event": "apple_auth_custom"}],
+    })
+    assert result["accepted"] == 0
     with pytest.raises(ValueError, match="pairing is no longer registered"):
         MODULE.handle("plugin_diagnostics", {"pairing_id": "invalid", "events": []})
 

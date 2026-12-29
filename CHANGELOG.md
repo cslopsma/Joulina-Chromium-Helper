@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.11
+
+- Remove the last product-specific plugin event-name exception so Bridge remains provider-neutral.
+- Keep app-specific flow policy in the requesting app while Bridge executes only the shared browser-flow schema.
+
 ## 1.3.10
 
 - Bump the Bridge runtime module version so Core deterministically reloads the plugin-log source contract.

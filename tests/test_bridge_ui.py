@@ -138,7 +138,7 @@ def test_extension_uses_runtime_capture_instead_of_static_product_scripts() -> N
     addon_manifest = (root / "custom_components/joulina_chromium_bridge/manifest.json").read_text(encoding="utf-8")
 
     assert '"id": "bridge"' in addon_manifest
-    assert '"version": "1.0.1"' in addon_manifest
+    assert '"version": "1.0.2"' in addon_manifest
 
     assert '"content_scripts"' not in manifest
     assert 'security-main.js' not in manifest
