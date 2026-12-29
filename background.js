@@ -121,6 +121,7 @@ function validateFlow(rawFlow, origin) {
     if (capture.object_path?.length > 160 || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(capture.object_path || "")) throw new Error("Ongeldig capture-objectpad");
     if (!/^[A-Za-z_$][\w$]*$/.test(capture.method || "")) throw new Error("Ongeldige capturemethode");
     if (!Number.isInteger(capture.argument_index) || capture.argument_index < 0 || capture.argument_index > 8) throw new Error("Ongeldige captureargumentindex");
+    if (!Number.isInteger(capture.wait_timeout_ms) || capture.wait_timeout_ms < 1000 || capture.wait_timeout_ms > 30000) throw new Error("Ongeldige capturetimeout");
     if (capture.serialize !== undefined && capture.serialize !== "json") throw new Error("Ongeldige captureserialisatie");
     if (!/^[A-Za-z0-9_]{1,64}$/.test(capture.capture_as || "") || ["action", "token", captureKey].includes(capture.capture_as)) throw new Error("Ongeldige capturenaam");
   }
@@ -394,64 +395,69 @@ async function installCaptureBridge(tabId, state) {
   if (!capture || state.status !== "waiting_capture") return;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab || !captureUrlMatches(tab.url, capture)) return;
-  const nonce = state.captureNonce;
-  await chrome.scripting.executeScript({
-    target: {tabId},
-    world: "ISOLATED",
-    func: (flowNonce) => {
-      const eventName = `joulina-browser-capture-${flowNonce}`;
-      if (window[eventName]) return;
-      window[eventName] = true;
-      window.addEventListener(eventName, (event) => {
-        chrome.runtime.sendMessage({
-          type: "browser-capture",
-          nonce: flowNonce,
-          value: event.detail,
-        }).catch(() => {});
-      });
-    },
-    args: [nonce],
-  }).catch(() => {});
-  await chrome.scripting.executeScript({
+  await diagnostic("browser_flow_capture_injected", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
+  const captureRun = await chrome.scripting.executeScript({
     target: {tabId},
     world: "MAIN",
-    func: (flowId, flowNonce, spec) => {
-      const eventName = `joulina-browser-capture-${flowNonce}`;
-      if (window[eventName]) return;
-      window[eventName] = true;
-      const notify = (value) => window.dispatchEvent(new CustomEvent(eventName, {detail: value}));
+    func: async (flowId, flowNonce, spec) => {
+      const registryName = `joulina-browser-capture-${flowNonce}`;
+      const registry = window[registryName] ||= {resolvers: [], patched: false};
+      const resolveCapture = (value) => {
+        const resolvers = registry.resolvers.splice(0);
+        for (const resolve of resolvers) resolve(value);
+      };
       const patch = () => {
         let object = window;
-        for (const part of spec.object_path.split(".")) {
-          object = object?.[part];
-        }
-        if (object && typeof object[spec.method] !== "undefined" && !object[spec.method].__joulinaPatched) {
-          const original = object[spec.method];
-          const patched = function(...args) {
-            notify(args[spec.argument_index]);
-            if (typeof original === "function") return original.apply(this, args);
-          };
-          patched.__joulinaPatched = true;
-          object[spec.method] = patched;
-          return true;
-        }
-        return false;
+        for (const part of spec.object_path.split(".")) object = object?.[part];
+        if (!object || typeof object[spec.method] === "undefined" || registry.patched) return false;
+        const original = object[spec.method];
+        object[spec.method] = function(...args) {
+          resolveCapture(args[spec.argument_index]);
+          if (typeof original === "function") return original.apply(this, args);
+        };
+        object[spec.method].__joulinaPatched = true;
+        registry.patched = true;
+        return true;
       };
-      if (!patch() && spec.create_missing_object) {
+      if (!patch() && !registry.patched && spec.create_missing_object) {
         const parts = spec.object_path.split(".");
         let object = window;
         for (const part of parts) object = object[part] ||= {};
-        const stub = (...args) => notify(args[spec.argument_index]);
-        stub.__joulinaPatched = true;
-        object[spec.method] = stub;
+        object[spec.method] = (...args) => resolveCapture(args[spec.argument_index]);
+        object[spec.method].__joulinaPatched = true;
+        registry.patched = true;
       }
-      window.setInterval(patch, 50);
-      window.dispatchEvent(new CustomEvent(eventName + "-ready", {detail: {flowId}}));
+      if (!registry.interval) registry.interval = window.setInterval(patch, 50);
+      return await new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        registry.resolvers.push(finish);
+        window.setTimeout(() => finish(null), spec.wait_timeout_ms);
+      });
     },
-    args: [state.flow.id, nonce, capture],
+    args: [state.flow.id, state.captureNonce, capture],
   }).catch(async (error) => {
     await diagnostic("browser_flow_capture_injection_failed", {origin: state.origin, level: "warn", error: error.message});
+    return [];
   });
+  const value = captureRun?.[0]?.result;
+  if (value === undefined || value === null) return;
+  let serialized = value;
+  if (capture.serialize === "json" && typeof serialized !== "string") serialized = JSON.stringify(serialized);
+  const latest = await getState();
+  if (!latest || latest.status !== "waiting_capture" || latest.captureNonce !== state.captureNonce) return;
+  await setState({...latest, captures: {...latest.captures, [capture.capture_as]: serialized}});
+  await diagnostic("browser_flow_capture_received", {origin: state.origin, detail: `flow=${state.flow.id} tab=${tabId}`});
+  try {
+    await completeFlow(tabId);
+  } catch (error) {
+    await diagnostic("browser_flow_completion_failed", {origin: state.origin, level: "error", error: error.message});
+    throw error;
+  }
 }
 
 async function completeFlow(tabId) {
@@ -929,26 +935,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         error: error.message,
       }));
     return true;
-  }
-  if (message?.type === "browser-capture" && sender.tab?.id) {
-    (async () => {
-      const state = await getState();
-      if (!state || state.status !== "waiting_capture" || state.embeddedTabId !== sender.tab.id) return;
-      if (!message.nonce || message.nonce !== state.captureNonce) return;
-      const capture = state.flow.capture;
-      let value = message.value;
-      if (capture.serialize === "json" && typeof value !== "string") value = JSON.stringify(value);
-      if (value === undefined || value === null) return;
-      await setState({...state, captures: {...state.captures, [capture.capture_as]: value}});
-      await diagnostic("browser_flow_capture_received", {
-        origin: state.origin,
-        detail: `flow=${state.flow.id} tab=${sender.tab.id} key=${capture.capture_as}`,
-      });
-      await completeFlow(sender.tab.id);
-    })().catch(async (error) => {
-      await diagnostic("browser_flow_completion_failed", {level: "error", error: error.message});
-      await setState({status: "error", message: error.message});
-    });
-    return;
   }
 });

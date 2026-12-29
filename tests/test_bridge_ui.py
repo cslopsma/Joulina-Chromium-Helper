@@ -64,8 +64,10 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'periodInMinutes: 0.5' in background
     assert 'browser_flow_poll' in background
     assert 'installCaptureBridge' in background
-    assert 'world: "ISOLATED"' in background
     assert 'world: "MAIN"' in background
+    assert 'captureRun?.[0]?.result' in background
+    assert 'registry.resolvers' in background
+    assert 'message?.type === "browser-capture"' not in background
     assert 'captureNonce' in background
     assert 'browser_flow_completion_started' in background
     assert 'browser_flow_completion_accepted' in background
@@ -74,7 +76,7 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'homeAssistantTabId' in background
     assert 'chrome.tabs.update(originalTab.id, {url: returnUrl, active: true})' in background
     assert 'browser_flow_returned_to_tab' in background
-    assert 'message?.type === "browser-capture"' in background
+    assert 'message?.type === "browser-capture"' not in background
     assert 'google' not in background.lower()
     assert 'oauth_token' not in background
     assert 'vault_keys' not in background

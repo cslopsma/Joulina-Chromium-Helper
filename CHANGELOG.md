@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.3
+
+- Return declarative window-method capture results directly from the MAIN-world script to the service worker.
+- Remove the cross-world CustomEvent relay that could stall the flow after Google login and add explicit injection diagnostics.
+
 ## 1.3.2
 
 - Execute cookie-operation timeout policy supplied by the consumer flow within safe validated bounds.
