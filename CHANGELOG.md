@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+- Execute cookie-operation timeout policy supplied by the consumer flow within safe validated bounds.
+- Keep Bridge free of product-specific timeout, URL, cookie, capture, and callback decisions.
+
 ## 1.3.1
 
 - Bound cookie read/removal operations so a stalled browser cookie API cannot prevent the login tab from opening.

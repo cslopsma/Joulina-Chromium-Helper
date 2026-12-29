@@ -86,6 +86,10 @@ function validateFlow(rawFlow, origin) {
   if (typeof cookie.clear_existing !== "boolean" || typeof cookie.ignore_existing !== "boolean") {
     throw new Error("Ongeldige cookievlaggen");
   }
+  const operationTimeoutMs = cookie.operation_timeout_ms;
+  if (!Number.isInteger(operationTimeoutMs) || operationTimeoutMs < 500 || operationTimeoutMs > 10000) {
+    throw new Error("Ongeldige cookieoperationtimeout");
+  }
   const captureKey = cookie.capture_as;
   if (!/^[A-Za-z0-9_]{1,64}$/.test(captureKey || "") || ["action", "token"].includes(captureKey)) {
     throw new Error("Ongeldige cookiecapturenaam");
@@ -132,6 +136,7 @@ async function getMatchingCookies(policy) {
     const cookies = await boundedBrowserOperation(
       () => chrome.cookies.getAll({url, name: policy.name}),
       [],
+      policy.operation_timeout_ms,
     );
     if (Array.isArray(cookies)) found.push(...cookies);
   }
@@ -160,6 +165,7 @@ async function prepareCookiePolicy(policy) {
         storeId: cookie.storeId,
       }).catch(() => null),
       null,
+      policy.operation_timeout_ms,
     );
     if (details) removed += 1;
     else baselines.push(valueFingerprint);
