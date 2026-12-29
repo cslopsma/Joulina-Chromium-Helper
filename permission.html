@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Joulina browsertoegang</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:48px 20px;background:#eef3f5;color:#17212b;font:14px sans-serif;display:grid;place-items:start center}main{width:min(560px,100%);padding:28px;background:#fff;border:1px solid #d7e0e5;border-radius:6px;box-shadow:0 16px 50px #17212b18}h1{margin:0 0 10px;font-size:24px}p{color:#52606d;line-height:1.55}.hosts{margin:20px 0;padding:0;list-style:none;border:1px solid #d7e0e5;border-radius:4px}.hosts li{padding:11px 12px;border-bottom:1px solid #d7e0e5;word-break:break-all}.hosts li:last-child{border-bottom:0}button{width:100%;min-height:44px;margin-top:18px;border:0;border-radius:4px;background:#087f8c;color:#fff;font-weight:700;cursor:pointer}button.secondary{background:#eaf0f4;color:#344452}button:disabled{opacity:.55}.status{margin-top:18px;padding:12px;border-radius:4px;background:#eaf0f4;line-height:1.5}.status.error{background:#fbe9e7;color:#b42318}.status.ok{background:#e6f4ed;color:#176b4d}
+</style>
+</head>
+<body><main>
+<h1>Browsertoegang vereist</h1>
+<p id="flow-copy">De actieve Joulina-flow vraagt toegang tot onderstaande websites. Controleer de hosts voordat je toestemming geeft.</p>
+<ul id="hosts" class="hosts"></ul>
+<button id="grant">Browsertoegang toestaan en flow hervatten</button>
+<button id="cancel" class="secondary">Annuleren</button>
+<div id="status" class="status">Toestemming nog niet gevraagd.</div>
+</main><script src="uuid.js"></script><script src="permission.js"></script></body>
+</html>

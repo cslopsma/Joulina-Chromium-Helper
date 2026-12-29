@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+
+- Open a dedicated extension permission tab when a flow needs new provider origins.
+- Show every requested origin, bind approval to the exact pending flow, and resume that flow automatically.
+- Store the resumable one-time request in extension session storage with a 15-minute expiry.
+
 ## 1.5.0
 
 - Generalize browser flow request `1.3` into one step pipeline for `cookie`, `navigate`, `form`, `click`, and `capture` operations.

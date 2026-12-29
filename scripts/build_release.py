@@ -18,6 +18,8 @@ PLUGIN_SOURCES = (
     "connect.js",
     "popup.html",
     "popup.js",
+    "permission.html",
+    "permission.js",
     "ha-bridge.js",
 )
 

@@ -70,7 +70,7 @@ grantFlowPermissions.addEventListener("click", async () => {
       requestId: grantFlowPermissions.dataset.requestId,
     });
     if (!cleared?.ok) throw new Error("De permissionaanvraag is tussentijds gewijzigd. Controleer de hosts opnieuw.");
-    setStatus("Browsertoegang toegestaan. Start de koppeling opnieuw in Joulina.", "ok");
+    setStatus("Browsertoegang toegestaan. De flow kan opnieuw worden gestart.", "ok");
     grantFlowPermissions.hidden = true;
   } catch (error) {
     setStatus(error?.message || "Browsertoegang toestaan is mislukt.", "error");

@@ -235,6 +235,18 @@ def test_popup_remembers_drafts_and_requires_live_handshake() -> None:
     assert 'pending.origins.map' in popup
     assert 'dataset.requestId' in popup
     assert 'pending_request_changed' in background
+    builder = (Path(__file__).parents[1] / 'scripts' / 'build_release.py').read_text(encoding='utf-8')
+    assert 'permission.html' in builder
+    assert 'permission.js' in builder
+    assert 'page_opened=true' in background
+    assert 'resume-pending-flow-permissions' in background
+    assert 'startPairing(' in background
+    assert 'pendingFlowPermissions.request' in background
+    assert 'pendingFlowPermissions.expiresAt' in background
+    permission_page = (Path(__file__).parents[1] / 'permission.js').read_text(encoding='utf-8')
+    assert 'pending.origins.map' in permission_page
+    assert 'chrome.permissions.request({origins: pending.origins})' in permission_page
+    assert 'resume-pending-flow-permissions' in permission_page
     permission_handler = popup[
         popup.index('grantFlowPermissions.addEventListener'):popup.index('async function checkPairingStatus')
     ]

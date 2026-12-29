@@ -412,21 +412,28 @@ async function startPairingNow(request, homeAssistantTabId = null) {
     if (!await chrome.permissions.contains({origins: [requiredOrigin]})) missingOrigins.push(requiredOrigin);
   }
   if (missingOrigins.length) {
-    await chrome.storage.local.set({pendingFlowPermissions: {
-      requestId: joulinaUuid(),
+    const requestId = joulinaUuid();
+    await chrome.storage.session.set({pendingFlowPermissions: {
+      requestId,
       flowId: flow.id,
       origins: missingOrigins,
+      request: sessionRequest,
+      homeAssistantTabId,
       requestedAt: Date.now(),
+      expiresAt: Date.now() + 15 * 60 * 1000,
     }});
-    await diagnostic("browser_flow_permission_required", {origin, detail: `flow=${flow.id} origins=${missingOrigins.length}`});
+    const permissionUrl = new URL(chrome.runtime.getURL("permission.html"));
+    permissionUrl.searchParams.set("request_id", requestId);
+    await chrome.tabs.create({url: permissionUrl.href, active: true});
+    await diagnostic("browser_flow_permission_required", {origin, detail: `flow=${flow.id} origins=${missingOrigins.length} page_opened=true`});
     return {
       ok: false,
       permissionRequired: true,
       requiredOrigins: missingOrigins,
-      error: "Open de Chromium Bridge-plugin en sta de gevraagde browsertoegang toe.",
+      error: "De Chromium Bridge heeft een toestemmingstab geopend. Geef de weergegeven browsertoegang toe; de flow hervat daarna automatisch.",
     };
   }
-  await chrome.storage.local.remove("pendingFlowPermissions");
+  await chrome.storage.session.remove("pendingFlowPermissions");
   await setState({origin, callbackPath, token, flow, status: "preparing", captureNonce: startNonce});
   let createdTabId = null;
   try {
@@ -1177,18 +1184,50 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "pending-flow-permissions") {
-    chrome.storage.local.get("pendingFlowPermissions", ({pendingFlowPermissions = null}) => {
-      sendResponse({ok: true, pending: pendingFlowPermissions});
+    chrome.storage.session.get("pendingFlowPermissions", ({pendingFlowPermissions = null}) => {
+      const pending = pendingFlowPermissions && (!message.requestId || pendingFlowPermissions.requestId === message.requestId)
+        ? pendingFlowPermissions
+        : null;
+      sendResponse({ok: true, pending});
     });
     return true;
   }
+  if (message?.type === "resume-pending-flow-permissions") {
+    (async () => {
+      const {pendingFlowPermissions = null} = await chrome.storage.session.get("pendingFlowPermissions");
+      if (!pendingFlowPermissions || pendingFlowPermissions.requestId !== message.requestId
+          || Number(pendingFlowPermissions.expiresAt || 0) < Date.now()) {
+        sendResponse({ok: false, error: "De toestemmingsaanvraag is verlopen of gewijzigd."});
+        return;
+      }
+      for (const origin of pendingFlowPermissions.origins || []) {
+        if (!await chrome.permissions.contains({origins: [origin]})) {
+          sendResponse({ok: false, error: `Ontbrekende browsertoegang: ${origin}`});
+          return;
+        }
+      }
+      await chrome.storage.session.remove("pendingFlowPermissions");
+      try {
+        const result = await startPairing(
+          pendingFlowPermissions.request,
+          Number.isInteger(pendingFlowPermissions.homeAssistantTabId)
+            ? pendingFlowPermissions.homeAssistantTabId
+            : null,
+        );
+        sendResponse(result);
+      } catch (error) {
+        sendResponse({ok: false, error: error.message || String(error)});
+      }
+    })();
+    return true;
+  }
   if (message?.type === "clear-pending-flow-permissions") {
-    chrome.storage.local.get("pendingFlowPermissions", async ({pendingFlowPermissions = null}) => {
+    chrome.storage.session.get("pendingFlowPermissions", async ({pendingFlowPermissions = null}) => {
       if (!pendingFlowPermissions || pendingFlowPermissions.requestId !== message.requestId) {
         sendResponse({ok: false, error: "pending_request_changed"});
         return;
       }
-      await chrome.storage.local.remove("pendingFlowPermissions");
+      await chrome.storage.session.remove("pendingFlowPermissions");
       sendResponse({ok: true});
     });
     return true;
