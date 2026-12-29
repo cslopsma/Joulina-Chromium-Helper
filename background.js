@@ -372,8 +372,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
         sendResponse({ok: true, paired: true, online: true, origin: haOrigin, version: chrome.runtime.getManifest().version});
       } catch (error) {
-        await chrome.storage.local.remove("haPairingId");
-        sendResponse({ok: false, paired: false, online: false, origin: haOrigin, error: error.message});
+        const explicitInvalid = /pairing is no longer registered|verlopen|expired_or_invalid_pairing|not registered/i.test(error.message || "");
+        if (explicitInvalid) await chrome.storage.local.remove("haPairingId");
+        await diagnostic(explicitInvalid ? "status_invalidated" : "status_transport_error", {
+          origin: haOrigin,
+          level: explicitInvalid ? "error" : "warn",
+          error: error.message,
+        });
+        sendResponse({
+          ok: false,
+          paired: !explicitInvalid,
+          online: false,
+          degraded: !explicitInvalid,
+          origin: haOrigin,
+          error: explicitInvalid ? error.message : `Tijdelijk offline, koppeling wordt behouden: ${error.message}`,
+        });
       }
     })();
     return true;

@@ -106,7 +106,7 @@ connect.addEventListener("click", async () => {
     const result = await chrome.runtime.sendMessage({type: "pair-home-assistant", origin, token, correlationId: id});
     if (!result?.ok) throw new Error(result?.error || "Koppelen via Home Assistant is mislukt.");
     await chrome.storage.session.remove("haPairTokenDraft");
-    setStatus("Gekoppeld. Je kunt dit tabblad sluiten en teruggaan naar Tracking.", "ok");
+    setStatus("Gekoppeld opgeslagen. De live status wordt automatisch opnieuw bevestigd.", "ok");
     await refreshLogs();
   } catch (error) {
     await log("pairing_connect_tab_failed", {origin: originInput.value.trim(), level: "error", error: error.message || String(error), exceptionType: error.name});

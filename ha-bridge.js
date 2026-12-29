@@ -34,7 +34,9 @@ window.addEventListener("joulina-extension-request", async (event) => {
   }
   const message = request.type === "browser-session"
     ? {type: "start", request: request.session}
-    : {type: "check-update", requestUpdate: request.type === "check-update"};
+    : request.type === "bridge-status"
+      ? {type: "bridge-status"}
+      : {type: "check-update", requestUpdate: request.type === "check-update"};
   const result = await chrome.runtime.sendMessage(message)
     .catch((error) => ({ok: false, version: VERSION, error: error.message}));
   publish({...result, requestId: request.requestId});
