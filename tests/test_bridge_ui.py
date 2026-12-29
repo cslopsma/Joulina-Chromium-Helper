@@ -51,6 +51,8 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'new XMLHttpRequest()' in background
     assert 'transport: "xhr"' in background
     assert 'chrome.cookies.getAll({name: "oauth_token"})' in background
+    assert 'chrome.tabs.onUpdated.addListener' in background
+    assert 'chrome.cookies.onChanged.addListener' in background
     assert 'google_oauth_cookie_detected' in background
     assert 'google_login_tab_opened' in background
     assert 'google_login_page_observed' in background
@@ -77,6 +79,13 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'joulinaExtensionResponse' in ha_bridge
     assert 'Gekoppeld · tijdelijk offline' in popup
     assert 'Diagnostieklog' in (Path(__file__).parents[1] / 'popup.html').read_text(encoding='utf-8')
+
+
+def test_extension_google_cookie_scope_is_explicit() -> None:
+    manifest = (Path(__file__).parents[1] / "manifest.json").read_text(encoding="utf-8")
+
+    assert '"https://*.google.com/*"' in manifest
+    assert '"cookies"' in manifest
 
 
 def test_uuid_generation_supports_contexts_without_random_uuid() -> None:

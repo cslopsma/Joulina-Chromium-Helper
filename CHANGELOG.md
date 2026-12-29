@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.25
+
+- Continue Google EmbeddedSetup from native tab and cookie events without depending only on page polling.
+- Read the OAuth cookie with access to Google's scoped cookie domains in Chrome and Edge.
+
 ## 1.2.24
 
 - Detect the Google OAuth cookie across matching Google cookie domains so EmbeddedSetup can continue reliably.

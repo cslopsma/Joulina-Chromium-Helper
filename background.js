@@ -175,17 +175,42 @@ async function startPairing(request) {
 async function checkOAuth(tabId) {
   const state = await getState();
   if (!state || state.status !== "login" || state.embeddedTabId !== tabId) return;
-  const direct = await chrome.cookies.get({
-    url: "https://accounts.google.com/",
-    name: "oauth_token",
-  });
-  const matches = direct ? [direct] : await chrome.cookies.getAll({name: "oauth_token"});
-  const cookie = matches.find((item) => item.value && String(item.domain).endsWith("google.com"));
+  const cookieUrls = [
+    "https://accounts.google.com/",
+    "https://www.google.com/",
+  ];
+  const candidates = [];
+  for (const url of cookieUrls) {
+    const cookie = await chrome.cookies.get({url, name: "oauth_token"}).catch(() => null);
+    if (cookie) candidates.push(cookie);
+  }
+  const matches = await chrome.cookies.getAll({name: "oauth_token"}).catch(() => []);
+  const cookie = [...candidates, ...matches].find(
+    (item) => item?.value && String(item.domain || "").endsWith("google.com")
+  );
   if (!cookie?.value) return;
   await diagnostic("google_oauth_cookie_detected", {origin: state.origin, detail: `tab=${tabId}`});
   await setState({...state, status: "unlock", oauthToken: cookie.value, message: "Google-keyherstel openen…"});
   await chrome.tabs.update(tabId, {url: state.unlockUrl});
 }
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status !== "complete" || !String(tab.url || "").startsWith("https://accounts.google.com/")) return;
+  checkOAuth(tabId).catch(async (error) => {
+    await setState({status: "error", message: error.message});
+  });
+});
+
+chrome.cookies.onChanged.addListener((change) => {
+  if (change.removed || change.cookie.name !== "oauth_token" || !String(change.cookie.domain).endsWith("google.com")) return;
+  getState().then((state) => {
+    if (state?.status === "login" && Number.isInteger(state.embeddedTabId)) {
+      return checkOAuth(state.embeddedTabId);
+    }
+  }).catch(async (error) => {
+    await setState({status: "error", message: error.message});
+  });
+});
 
 async function completePairing(tabId, vaultKeys) {
   const state = await getState();
