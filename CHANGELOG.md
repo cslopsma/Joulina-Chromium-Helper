@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.8
+
+- Replace special cookie readiness fields with generic declarative URL-condition operators.
+- Let consumers change product URL rules without requiring another Bridge release.
+
 ## 1.3.7
 
 - Support consumer-owned URL exclusion prefixes for cookie readiness.

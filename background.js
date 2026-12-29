@@ -66,6 +66,23 @@ function hostMatches(host, suffix) {
   return normalized === expected || normalized.endsWith(`.${expected}`);
 }
 
+function validUrlCondition(condition) {
+  if (!condition || typeof condition !== "object" || !Array.isArray(condition.all_of) || condition.all_of.length > 8) return false;
+  return condition.all_of.every((rule) => {
+    if (!rule || !["starts_with", "not_starts_with"].includes(rule.operator)) return false;
+    return Array.isArray(rule.values) && rule.values.length > 0 && rule.values.length <= 8
+      && rule.values.every((value) => /^https:\/\//.test(String(value || "")));
+  });
+}
+
+function urlConditionMatches(url, condition) {
+  if (!condition) return true;
+  return condition.all_of.every((rule) => {
+    const matches = rule.values.some((value) => String(url || "").startsWith(value));
+    return rule.operator === "starts_with" ? matches : !matches;
+  });
+}
+
 function cookieUrl(cookie) {
   const host = String(cookie.domain || "").replace(/^\./, "");
   return `${cookie.secure ? "https:" : "http:"}//${host}${cookie.path || "/"}`;
@@ -90,13 +107,8 @@ function validateFlow(rawFlow, origin) {
   if (!Number.isInteger(operationTimeoutMs) || operationTimeoutMs < 500 || operationTimeoutMs > 10000) {
     throw new Error("Ongeldige cookieoperationtimeout");
   }
-  if (cookie.ready_url_prefix !== undefined && !/^https:\/\//.test(cookie.ready_url_prefix || "")) {
-    throw new Error("Ongeldige cookie-ready-prefix");
-  }
-  if (cookie.ready_url_exclude_prefixes !== undefined && (!Array.isArray(cookie.ready_url_exclude_prefixes)
-      || cookie.ready_url_exclude_prefixes.length > 8
-      || cookie.ready_url_exclude_prefixes.some((prefix) => !/^https:\/\//.test(prefix || "")))) {
-    throw new Error("Ongeldige cookie-ready-uitzonderingen");
+  if (cookie.ready_condition && !validUrlCondition(cookie.ready_condition)) {
+    throw new Error("Ongeldige cookie-ready-conditie");
   }
   const captureKey = cookie.capture_as;
   if (!/^[A-Za-z0-9_]{1,64}$/.test(captureKey || "") || ["action", "token"].includes(captureKey)) {
@@ -289,8 +301,7 @@ function validateSessionRequest(request) {
 
 function flowPermissionOrigins(flow) {
   const values = [flow.start_url, ...(flow.cookie_policy.urls || [])];
-  if (flow.cookie_policy.ready_url_prefix) values.push(flow.cookie_policy.ready_url_prefix);
-  if (flow.cookie_policy.ready_url_exclude_prefixes) values.push(...flow.cookie_policy.ready_url_exclude_prefixes);
+  for (const rule of flow.cookie_policy.ready_condition?.all_of || []) values.push(...rule.values);
   if (flow.continue_on_cookie?.type === "url") values.push(flow.continue_on_cookie.url);
   if (flow.capture?.url_prefix) values.push(flow.capture.url_prefix);
   return [...new Set(values.map((value) => `${new URL(value).origin}/*`))];
@@ -371,10 +382,7 @@ async function checkCookie(tabId) {
   if (!state || state.status !== "waiting_cookie" || state.embeddedTabId !== tabId) return;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   const currentUrl = String(tab?.url || "");
-  const readyUrlPrefix = state.flow.cookie_policy.ready_url_prefix;
-  const excludedPrefixes = state.flow.cookie_policy.ready_url_exclude_prefixes || [];
-  if (excludedPrefixes.some((prefix) => currentUrl.startsWith(prefix))) return;
-  if (readyUrlPrefix && !currentUrl.startsWith(readyUrlPrefix) && excludedPrefixes.length === 0) return;
+  if (!urlConditionMatches(currentUrl, state.flow.cookie_policy.ready_condition)) return;
   const cookies = await getMatchingCookies(state.flow.cookie_policy);
   const baselines = new Set(state.cookieBaselines || []);
   let cookie = null;
