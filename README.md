@@ -20,8 +20,8 @@ The browser plugin is a generic executor for `joulina.browser-flow/v1`; it is no
 - `start_url` and the user-facing login message;
 - `cookie_policy` with an exact cookie name, allowed domain suffixes/URLs, `ignore_existing`, optional `clear_existing`, and the callback field name;
 - `continue_on_cookie` as a trusted prepare-response field or a fixed HTTPS URL;
-- optional `capture` metadata for backward compatibility;
-- request version `1.2` `steps`, limited to bounded `capture` and `form` operations;
+- required request version `1.2`;
+- required `steps`, limited to bounded `capture` and `form` operations;
 - `completion.callback_action` and a same-origin `return_path`.
 
 A request may import multiple capture steps:

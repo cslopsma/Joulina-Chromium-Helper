@@ -63,10 +63,15 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'chrome.alarms.onAlarm.addListener' in background
     assert 'periodInMinutes: 0.5' in background
     assert 'browser_flow_poll' in background
+    assert 'request.version !== "1.2"' in background
+    assert 'rawFlow.capture !== undefined' in background
+    assert '!Array.isArray(rawFlow.steps)' in background
+    assert '["1.0", "1.1"' not in background
+    assert 'rawFlow.capture\n      ?' not in background
     assert 'runCaptureStep' in background
     assert 'runFormStep' in background
     assert 'flow.steps.length' in background
-    assert 'kind: "capture"' in background
+    assert 'step?.kind === "capture"' in background
     assert ': await runFormStep(tabId, state, step)' in background
     assert 'state.runningStep === runningStep' in background
     assert 'eval(' not in background

@@ -181,7 +181,7 @@ def test_plugin_sync_returns_matching_package_and_binds_origin(tmp_path, monkeyp
 def test_bridge_approves_capability_browser_session() -> None:
     request = {
         "capability": "browser_bridge",
-        "version": "1.1",
+        "version": "1.2",
         "token": "product-session",
         "callback_path": "/api/product/auth_handoff",
         "flow": {
@@ -196,6 +196,7 @@ def test_bridge_approves_capability_browser_session() -> None:
                 "capture_as": "auth_cookie",
             },
             "continue_on_cookie": {"type": "url", "url": "https://auth.example.com/complete"},
+            "steps": [],
             "completion": {"callback_action": "complete", "return_path": "/product"},
         },
     }

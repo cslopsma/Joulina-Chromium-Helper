@@ -90,15 +90,9 @@ function cookieUrl(cookie) {
 
 function normalizeFlow(rawFlow) {
   if (rawFlow?.schema !== FLOW_SCHEMA) throw new Error("Niet-ondersteund browserflow-schema");
-  if (rawFlow.steps !== undefined && rawFlow.capture !== undefined) {
-    throw new Error("Browserflow combineert legacy capture met steps");
-  }
-  const steps = rawFlow.steps !== undefined
-    ? rawFlow.steps
-    : rawFlow.capture
-      ? [{...rawFlow.capture, kind: "capture"}]
-      : [];
-  return {...rawFlow, steps};
+  if (rawFlow.capture !== undefined) throw new Error("Browserflow gebruikt verouderde capture; gebruik steps");
+  if (!Array.isArray(rawFlow.steps)) throw new Error("Browserflow vereist steps");
+  return rawFlow;
 }
 
 function validateCaptureStep(capture, usedKeys) {
@@ -329,8 +323,8 @@ async function postHandoff(origin, callbackPath, payload) {
 }
 
 function validateSessionRequest(request) {
-  if (!request || request.capability !== "browser_bridge" || !["1.0", "1.1", "1.2"].includes(request.version)) {
-    throw new Error("Ongeldig browserverzoek");
+  if (!request || request.capability !== "browser_bridge" || request.version !== "1.2") {
+    throw new Error("Ongeldig browserverzoek; versie 1.2 vereist");
   }
   const origin = new URL(request.origin).origin;
   if (!["http:", "https:"].includes(new URL(origin).protocol)) throw new Error("Ongeldige Home Assistant-origin");
