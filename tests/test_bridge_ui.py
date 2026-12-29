@@ -41,6 +41,10 @@ def test_extension_pairs_through_service_worker_with_fallback() -> None:
     assert 'pairing_transport_tab_status' in background
     assert 'fetchError.name' in background
     assert 'chrome.tabs.create({url: `${origin}/`, active: false})' in background
+    assert 'handoff_transport_started' in background
+    assert 'handoff_transport_accepted' in background
+    assert 'handoff_transport_failed' in background
+    assert 'const endpoint = `${origin}${callbackPath}`' in background
     assert 'world: "MAIN"' in background
     assert 'new XMLHttpRequest()' in background
     assert 'transport: "xhr"' in background

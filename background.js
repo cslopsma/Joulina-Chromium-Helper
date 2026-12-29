@@ -38,17 +38,46 @@ async function getState() {
 }
 
 async function postHandoff(origin, callbackPath, payload) {
-  const response = await fetch(`${origin}${callbackPath}`, {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(payload),
-    cache: "no-store",
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.message || data.error || `Home Assistant HTTP ${response.status}`);
+  const endpoint = `${origin}${callbackPath}`;
+  const existing = (await chrome.tabs.query({url: `${origin}/*`})).find((tab) => tab.id);
+  const target = existing || await chrome.tabs.create({url: `${origin}/`, active: false});
+  const correlationId = joulinaUuid();
+  await diagnostic("handoff_transport_started", {correlationId, origin, detail: endpoint});
+  try {
+    await waitForTabOrigin(target.id, origin, correlationId);
+    const [result] = await chrome.scripting.executeScript({
+      target: {tabId: target.id},
+      world: "MAIN",
+      func: async (url, body) => {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(body),
+          cache: "no-store",
+        });
+        const data = await response.json().catch(() => ({}));
+        return {ok: response.ok, status: response.status, data};
+      },
+      args: [endpoint, payload],
+    });
+    if (!result?.result?.ok) {
+      const detail = result?.result?.data || {};
+      throw new Error(detail.message || detail.error || `Home Assistant HTTP ${result?.result?.status || "network"}`);
+    }
+    await diagnostic("handoff_transport_accepted", {correlationId, origin});
+    return result.result.data;
+  } catch (error) {
+    await diagnostic("handoff_transport_failed", {
+      correlationId,
+      origin,
+      level: "error",
+      error: error.message || String(error),
+      detail: endpoint,
+    });
+    throw error;
+  } finally {
+    if (!existing && target?.id) await chrome.tabs.remove(target.id).catch(() => {});
   }
-  return data;
 }
 
 function validateSessionRequest(request) {

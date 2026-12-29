@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.22
+
+- Run Google handoff POST requests inside the Home Assistant tab instead of the MV3 service-worker network context.
+- Avoid Chrome mixed/private-network `Failed to fetch` errors for local HTTP Home Assistant origins.
+- Add handoff transport diagnostics for prepare and completion requests.
+
 ## 1.2.21
 
 - Carry Bridge requests and responses through DOM dataset state across Chrome MAIN and ISOLATED worlds.
